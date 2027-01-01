@@ -177,12 +177,14 @@ class TestSafetyFoundation(unittest.TestCase):
                 "## 3. 冷却表\n- 第 2 章已用：铁锈\n- 第 10 章已用：酸雨\n",
                 encoding="utf-8",
             )
-            pkt = build_context(proj, target_chapter=3, dry_run=True)
-            self.assertNotIn("第15章", pkt["setting_excerpt"])
-            self.assertNotIn("第10章", pkt["ledger"]["character_status"])
-            self.assertNotIn("断左臂", pkt["ledger"]["character_status"])
-            self.assertNotIn("第 10 章", str(pkt["ledger"]["cooldown_lines"]))
-            self.assertEqual([a["id"] for a in pkt["ledger"]["foreshadowing_alerts"]], ["F01"])
+            pkt_w = build_context(proj, target_chapter=3, mode="write", dry_run=True)
+            self.assertNotIn("第15章", pkt_w["setting_excerpt"])
+            self.assertNotIn("第10章", pkt_w["ledger"]["character_status"])
+            self.assertNotIn("断左臂", pkt_w["ledger"]["character_status"])
+            self.assertNotIn("第 10 章", str(pkt_w["ledger"]["cooldown_lines"]))
+            self.assertEqual(pkt_w["ledger"]["foreshadowing_alerts"], [])  # ch4 window hidden in write mode
+            pkt_c = build_context(proj, target_chapter=3, mode="conceive", dry_run=True)
+            self.assertEqual([a["id"] for a in pkt_c["ledger"]["foreshadowing_alerts"]], ["F01"])  # visible in conceive mode
 
     def test_10_unpaired_brackets_do_not_crash_and_report_lines(self) -> None:
         sample = "# 第1章\n他打开（门却关了。\n“你好\n他】说。\n"
@@ -305,8 +307,28 @@ class TestSafetyFoundation(unittest.TestCase):
                     "counterfactual_check": "必须锁门。",
                 }], "causal_edges": [],
             }, ensure_ascii=False), encoding="utf-8")
-            reg.write_text(json.dumps({"entities": [{"canonical_name": "宋明远", "status": "approved", "aliases": [], "forbidden_variants": []}]}, ensure_ascii=False), encoding="utf-8")
-            br.write_text(json.dumps({"allowed_new_entities": {"max_total": 0, "max_major": 0, "approved_names": []}, "metaphor_budget": {"max_explicit": 1, "forbidden_domains": []}}, ensure_ascii=False), encoding="utf-8")
+            reg.write_text(json.dumps({
+                "schema_version": "2.0.0", "book_title": "测试书",
+                "entities": [{
+                    "entity_id": "char_001", "type": "character", "canonical_name": "宋明远",
+                    "status": "approved", "aliases": [], "forbidden_variants": [],
+                    "first_seen_chapter": 1, "source": "author", "naming_rationale": "",
+                    "reader_explanation": "", "related_entities": [], "notes": "",
+                }],
+            }, ensure_ascii=False), encoding="utf-8")
+            br.write_text(json.dumps({
+                "schema_version": "2.0.0", "chapter_number": 1, "chapter_function": "线索",
+                "emotional_debt": "测试", "payoff_plan": "锁门", "causal_graph_ref": "cg.json",
+                "knowledge_boundaries": {}, "state_changes": ["已休息"],
+                "allowed_new_entities": {"max_total": 0, "max_major": 0, "approved_names": []},
+                "metaphor_budget": {"max_explicit": 1, "forbidden_domains": []},
+                "immutable_facts": [],
+                "end_hook": {
+                    "type": "quiet", "specificity": "门已锁", "stake": "安全",
+                    "info_gap": "明日", "fairness": True, "payoff_difficulty": "low",
+                    "next_chapter_payoff_300": "次日检查门锁",
+                },
+            }, ensure_ascii=False), encoding="utf-8")
 
             clean = proj / "drafts" / "ch01.md"
             clean.write_text("# 第1章\n宋明远锁好大门，然后回家休息。\n", encoding="utf-8")
@@ -366,9 +388,10 @@ class TestSafetyFoundation(unittest.TestCase):
                 ],
                 capture_output=True, text=True, encoding="utf-8",
             )
-            self.assertEqual(p_diag.returncode, exit_codes.OK)
+            self.assertEqual(p_diag.returncode, exit_codes.PARTIAL)
             diag_data = json.loads(p_diag.stdout)
             self.assertEqual(diag_data["status"], "INCOMPLETE_DIAGNOSTIC")
+            self.assertEqual(diag_data["exit_code"], exit_codes.PARTIAL)
             self.assertEqual(len(diag_data["incomplete_gates"]), 3)
 
     def test_18_config_ssot_corrupt_hard_fails(self) -> None:
@@ -411,16 +434,26 @@ class TestSafetyFoundation(unittest.TestCase):
             self.assertEqual(p_ctx.returncode, exit_codes.IO_ERROR)
             self.assertFalse((proj / "memory" / "setting.md").exists())
 
-    def test_20_init_force_requires_allow_overwrite(self) -> None:
+    def test_20_init_force_and_first_memory_require_permission(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            p = subprocess.run(
+            p_first = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "init_memory.py"), str(Path(td) / "proj_first"), "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p_first.returncode, exit_codes.PERMISSION_DENIED)
+            p_force = subprocess.run(
                 [sys.executable, str(SCRIPTS_DIR / "init_memory.py"), str(Path(td) / "proj"), "--force", "--json"],
                 capture_output=True, text=True, encoding="utf-8",
             )
-            self.assertEqual(p.returncode, exit_codes.PERMISSION_DENIED)
+            self.assertEqual(p_force.returncode, exit_codes.PERMISSION_DENIED)
+            p_ok = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "init_memory.py"), str(Path(td) / "proj_ok"), "--allow-init-memory", "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p_ok.returncode, exit_codes.OK)
 
     def test_21_promote_and_sync_enforce_persisted_approval_and_hash(self) -> None:
-        from lib.state import save_chapter_state
+        from lib.state import InvalidStateTransitionError, save_chapter_state
 
         with tempfile.TemporaryDirectory() as td:
             proj = Path(td) / "proj"
@@ -431,6 +464,10 @@ class TestSafetyFoundation(unittest.TestCase):
             ch = proj / "drafts" / "ch01.md"
             ch.write_text("# 第1章\n宋明远锁好大门。\n", encoding="utf-8")
 
+            # Cannot initialize straight to approved!
+            with self.assertRaises(InvalidStateTransitionError):
+                save_chapter_state(proj, chapter_number=1, new_status="approved", draft_path=ch, approver="author", review_evidence="ev1", packet_hash="abcd1234")
+
             # Unapproved draft -> promote MUST reject!
             p_unapp = subprocess.run(
                 [sys.executable, str(SCRIPTS_DIR / "promote_chapter.py"), str(proj), str(ch), "--allow-promote", "--json"],
@@ -438,14 +475,49 @@ class TestSafetyFoundation(unittest.TestCase):
             )
             self.assertEqual(p_unapp.returncode, exit_codes.CHECK_FAILED)
 
-            # Approve -> tamper draft -> promote AND sync MUST reject hash mismatch!
+            # Strict lifecycle idea -> ... -> in_review -> approved (missing review_evidence or packet_hash MUST fail!)
+            save_chapter_state(proj, chapter_number=1, new_status="idea")
+            save_chapter_state(proj, chapter_number=1, new_status="outlined")
+            save_chapter_state(proj, chapter_number=1, new_status="brief_ready", packet_hash="pkt00001")
+            save_chapter_state(proj, chapter_number=1, new_status="drafting")
             save_chapter_state(proj, chapter_number=1, new_status="draft_ready", draft_path=ch)
             save_chapter_state(proj, chapter_number=1, new_status="in_review", draft_path=ch)
-            save_chapter_state(proj, chapter_number=1, new_status="approved", draft_path=ch, approver="author")
-            ch.write_text("# 第1章\n宋明远被篡改后的正文。\n", encoding="utf-8")
+            with self.assertRaises(InvalidStateTransitionError):
+                save_chapter_state(proj, chapter_number=1, new_status="approved", draft_path=ch, approver="author")
+            save_chapter_state(proj, chapter_number=1, new_status="approved", draft_path=ch, packet_hash="pkt00001", approver="author", review_evidence="gate_run_001")
 
+            # Empty packet_hash bypass MUST fail!
+            p_empty_h = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "promote_chapter.py"), str(proj), str(ch), "--packet-hash", "", "--allow-promote", "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p_empty_h.returncode, exit_codes.BAD_ARGS)
+
+            # First promote succeeds and records promote_kind == "first"
+            p_first = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "promote_chapter.py"), str(proj), str(ch), "--packet-hash", "pkt00001", "--allow-promote", "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p_first.returncode, exit_codes.OK, p_first.stdout)
+            self.assertEqual(json.loads(p_first.stdout)["promote_kind"], "first")
+
+            # Repeat promote without --force fails; with --force returns promote_kind == "repeat"
+            p_rep_fail = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "promote_chapter.py"), str(proj), str(ch), "--packet-hash", "pkt00001", "--allow-promote", "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p_rep_fail.returncode, exit_codes.CHECK_FAILED)
+            p_rep_ok = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "promote_chapter.py"), str(proj), str(ch), "--packet-hash", "pkt00001", "--allow-promote", "--force", "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p_rep_ok.returncode, exit_codes.OK, p_rep_ok.stdout)
+            self.assertEqual(json.loads(p_rep_ok.stdout)["promote_kind"], "repeat")
+
+            # Tamper draft -> promote AND sync MUST reject hash mismatch!
+            ch.write_text("# 第1章\n宋明远被篡改后的正文。\n", encoding="utf-8")
             p_tamper = subprocess.run(
-                [sys.executable, str(SCRIPTS_DIR / "promote_chapter.py"), str(proj), str(ch), "--allow-promote", "--json"],
+                [sys.executable, str(SCRIPTS_DIR / "promote_chapter.py"), str(proj), str(ch), "--packet-hash", "pkt00001", "--allow-promote", "--force", "--json"],
                 capture_output=True, text=True, encoding="utf-8",
             )
             self.assertEqual(p_tamper.returncode, exit_codes.CHECK_FAILED)
@@ -522,6 +594,196 @@ class TestSafetyFoundation(unittest.TestCase):
         payload = json.loads(p.stdout)
         self.assertEqual(payload["status"], "error")
         self.assertEqual(payload["exit_code"], exit_codes.BAD_ARGS)
+
+    def test_25_empty_brief_schema_drift_and_unknown_status_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            draft = d / "ch01.md"
+            draft.write_text("# 第1章\n宋明远锁好大门。\n", encoding="utf-8")
+            cg = d / "cg.json"
+            reg = d / "reg.json"
+            empty_br = d / "empty_br.json"
+            drift_br = d / "drift_br.json"
+            cg.write_text(json.dumps({
+                "schema_version": "2.0.0", "chapter_number": 1,
+                "scenes": [{
+                    "scene_id": "s1", "time": "20:00", "location": "家",
+                    "participants": [{"name": "宋明远", "goal": "锁门", "knows": [], "does_not_know": []}],
+                    "preconditions": ["已到家"], "trigger_event": "天黑", "protagonist_action": "锁门",
+                    "resistance": "风大", "key_choice": "锁好", "cost_paid": "累", "direct_consequence": "关好",
+                    "state_changes": [], "reader_gains": [], "open_questions": [], "counterfactual_check": "x",
+                }], "causal_edges": [],
+            }, ensure_ascii=False), encoding="utf-8")
+            reg.write_text(json.dumps({
+                "schema_version": "2.0.0", "book_title": "测试",
+                "entities": [{
+                    "entity_id": "char_001", "type": "character", "canonical_name": "宋明远",
+                    "aliases": [], "forbidden_variants": [], "first_seen_chapter": 1,
+                    "status": "unknown_bogus", "source": "author", "naming_rationale": "",
+                    "reader_explanation": "", "related_entities": [], "notes": "",
+                }],
+            }, ensure_ascii=False), encoding="utf-8")
+            empty_br.write_text("{}", encoding="utf-8")
+            drift_br.write_text(json.dumps({
+                "schema_version": "2.1.0", "chapter_number": 1, "chapter_function": "线索",
+                "emotional_debt": "x", "payoff_plan": "y", "causal_graph_ref": "cg.json",
+                "knowledge_boundaries": {}, "state_changes": [],
+                "allowed_new_entities": {"max_total": 0, "max_major": 0, "approved_names": []},
+                "metaphor_budget": {"max_explicit": 1, "forbidden_domains": []},
+                "immutable_facts": [],
+                "end_hook": {"type": "a", "specificity": "b", "stake": "c", "info_gap": "d", "fairness": True, "payoff_difficulty": "low", "next_chapter_payoff_300": "e"},
+            }, ensure_ascii=False), encoding="utf-8")
+
+            p1 = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "check_chapter.py"), str(draft), "--causal-graph", str(cg), "--registry", str(reg), "--brief", str(empty_br), "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p1.returncode, exit_codes.CHECK_FAILED)
+            errs1 = "\n".join(json.loads(p1.stdout)["input_errors"])
+            self.assertIn("unknown_bogus", errs1)
+            self.assertIn("brief: missing required property", errs1)
+
+            p2 = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "check_chapter.py"), str(draft), "--causal-graph", str(cg), "--registry", str(reg), "--brief", str(drift_br), "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p2.returncode, exit_codes.CHECK_FAILED)
+            self.assertIn("expected const '2.0.0'", "\n".join(json.loads(p2.stdout)["input_errors"]))
+
+    def test_26_cross_file_mismatch_and_strict_intersection_merge(self) -> None:
+        from lib.consistency import merge_entity_budgets, merge_metaphor_budgets
+
+        # Brief & Packet intersection + CLI cannot relax!
+        eb = merge_entity_budgets(
+            {"allowed_new_entities": {"max_total": 2, "max_major": 1, "approved_names": ["甲", "乙"]}},
+            {"new_entity_budget": {"max_total": 1, "max_major": 1, "approved_names": ["乙", "丙"]}},
+            default_max_total=5, default_max_major=5,
+        )
+        self.assertEqual(eb, {"max_total": 1, "max_major": 1, "approved_names": ["乙"]})
+        mb = merge_metaphor_budgets(
+            {"metaphor_budget": {"max_explicit": 1, "forbidden_domains": ["abyss"], "whitelist": [{"phrase": "像拉风箱似的", "reason": "ok", "chapter": 1, "max_uses": 1}]}},
+            {"metaphor_budget": {"max_explicit": 2, "forbidden_domains": ["beast"], "whitelist": [{"phrase": "像拉风箱似的", "reason": "ok", "chapter": 1, "max_uses": 2}]}},
+            default_max_explicit=2, cli_override=9,
+        )
+        self.assertEqual(mb["max_explicit"], 1)  # CLI 9 did NOT relax Brief 1!
+        self.assertEqual(mb["forbidden_domains"], ["abyss", "beast"])
+        self.assertEqual(mb["whitelist"][0]["max_uses"], 1)
+
+        # Wrong --chapter forwarded via unified CLI chapterflow.py check MUST fail!
+        demo = SKILL_DIR / "examples" / "synthetic-demo"
+        p_ch = subprocess.run(
+            [
+                sys.executable, str(SCRIPTS_DIR / "chapterflow.py"), "check", str(demo / "ch01_draft.md"),
+                "--causal-graph", str(demo / "ch01_causal_graph.json"),
+                "--registry", str(demo / "entity_registry.json"),
+                "--brief", str(demo / "ch01_brief.json"),
+                "--chapter", "2", "--json",
+            ],
+            capture_output=True, text=True, encoding="utf-8",
+        )
+        self.assertEqual(p_ch.returncode, exit_codes.CHECK_FAILED)
+        self.assertIn("cross_file_chapter_mismatch", p_ch.stdout)
+
+    def test_27_context_default_write_hides_meta_and_enhanced_future_filter(self) -> None:
+        txt = (
+            "第1章已知事实。\n"
+            "隐藏线索 ch99 将揭晓。\n"
+            "后面99章有大反转。\n"
+            "跨目标范围 第3-12章 联合剧透。\n"
+            "## 第10章 多行剧透块\n"
+            "第一行秘密内容。\n"
+            "第二行秘密内容。\n"
+            "## 第2章 正常回顾\n"
+            "这里应该保留。\n"
+        )
+        cleaned, redacted = filter_future_lines(txt, target_chapter=5, mode="write")
+        self.assertNotIn("ch99", cleaned)
+        self.assertNotIn("99章", cleaned)
+        self.assertNotIn("联合剧透", cleaned)
+        self.assertNotIn("第一行秘密内容", cleaned)
+        self.assertNotIn("第二行秘密内容", cleaned)
+        self.assertIn("这里应该保留", cleaned)
+        self.assertGreaterEqual(redacted, 6)
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td) / "proj"
+            (proj / "chapters").mkdir(parents=True)
+            (proj / "chapters" / "ch01.md").write_text("# 第1章\n开篇内容。\n", encoding="utf-8")
+            (proj / "chapters" / "ch02.md").write_text("# 第2章\n第二章内容。\n", encoding="utf-8")
+            (proj / "chapters" / "ch09.md").write_text("# 第9章\n未来章节。\n", encoding="utf-8")
+            p_ctx = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "build_context.py"), str(proj), "--chapter", "2", "--dry-run", "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p_ctx.returncode, exit_codes.OK, p_ctx.stderr)
+            data = json.loads(p_ctx.stdout)
+            self.assertEqual(data["context_mode"], "write")
+            self.assertNotIn("latest_detected_chapter", data)
+            self.assertNotIn("chapter_files_count", data)
+
+    def test_28_protected_state_dir_and_no_overwrite_guards(self) -> None:
+        from lib.context_builder import write_context_output
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td) / "proj"
+            (proj / "drafts" / ".state").mkdir(parents=True)
+            existing = proj / "drafts" / "ch01.md"
+            existing.write_text("orig", encoding="utf-8")
+            with self.assertRaises(PermissionError):
+                write_context_output("drafts/.state/ch01_state.json", proj, "{}", dry_run=False)
+            with self.assertRaises(FileExistsError):
+                write_context_output("drafts/ch01.md", proj, "overwrite", dry_run=False)
+            self.assertEqual(existing.read_text(encoding="utf-8"), "orig")
+
+    def test_29_permissions_import_independent_of_config_and_legacy_json_errors(self) -> None:
+        # Import permissions cleanly without triggering load_defaults at import time.
+        probe = subprocess.run(
+            [sys.executable, "-c", f"import sys; sys.path.insert(0, r'{SCRIPTS_DIR}'); import lib.permissions; print('IMPORT_OK')"],
+            capture_output=True, text=True, encoding="utf-8",
+        )
+        self.assertEqual(probe.returncode, 0)
+        self.assertIn("IMPORT_OK", probe.stdout)
+
+        # Legacy scripts emit clean JSON on bad args!
+        for sc in ("count_words.py", "lint_prose.py", "query_benchmarks.py", "init_memory.py"):
+            p = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / sc), "--bogus-arg-v022", "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p.returncode, exit_codes.BAD_ARGS, f"{sc}: {p.stdout} {p.stderr}")
+            self.assertEqual(json.loads(p.stdout)["status"], "error", f"{sc}: {p.stdout}")
+
+    def test_30_single_check_subcommands_default_strict_and_golden_fails_on_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "draft.md"
+            d.write_text("# 第1章\n去了地下室。\n", encoding="utf-8")
+            p_lang = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "chapterflow.py"), "check-language", str(d), "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p_lang.returncode, exit_codes.CHECK_FAILED)
+            self.assertEqual(json.loads(p_lang.stdout)["mode"], "strict")
+
+            p_diag = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "chapterflow.py"), "check-language", str(d), "--no-strict", "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p_diag.returncode, exit_codes.OK)
+            self.assertEqual(json.loads(p_diag.stdout)["mode"], "diagnostic_non_strict")
+
+            # Golden pipeline MUST fail when dual prose dir is missing files!
+            v1 = Path(td) / "v1"
+            v2 = Path(td) / "v2"
+            v1.mkdir()
+            v2.mkdir()
+            (v1 / "G01.md").write_text("# G01\n宋明远锁门。\n", encoding="utf-8")
+            (v2 / "G01.md").write_text("# G01\n宋明远锁门。\n", encoding="utf-8")
+            p_g = subprocess.run(
+                [sys.executable, str(SKILL_DIR / "tests" / "golden" / "run_golden_pipeline.py"), "--v01-dir", str(v1), "--v02-dir", str(v2)],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p_g.returncode, 1)
+            self.assertEqual(json.loads(p_g.stdout)["dual_version_prose_eval"], "FAILED_MISSING_PROSE_FILES")
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from typing import Any
@@ -11,6 +12,13 @@ from .config import ConfigError
 from .encoding import ChapterFlowIOError
 from .permissions import ScopeDeniedError
 from .state import InvalidStateTransitionError
+
+
+class JsonFriendlyParser(argparse.ArgumentParser):
+    """Shared argparse subclass that raises ValueError instead of exiting with raw stderr text."""
+
+    def error(self, message: str) -> None:
+        raise ValueError(message)
 
 
 def emit_output(payload: dict[str, Any], *, as_json: bool = False, text_lines: list[str] | None = None) -> None:

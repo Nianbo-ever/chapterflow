@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""ChapterFlow v0.2.1 build_context CLI (mode-aware future isolation & drafts/ default output boundary)."""
+"""ChapterFlow v0.2.2 build_context CLI (default mode=write, hides latest metadata, drafts/ output boundary)."""
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import sys
@@ -19,33 +18,29 @@ from lib.context_builder import build_context, render_context_markdown, write_co
 from lib.encoding import configure_utf8_io, read_text_strict  # noqa: E402
 from lib.metrics import extract_prose_paragraphs  # noqa: E402
 from lib.permissions import PermissionSet  # noqa: E402
-from lib.reporting import emit_error, map_exception_to_exit_code  # noqa: E402
+from lib.reporting import JsonFriendlyParser, emit_error, map_exception_to_exit_code  # noqa: E402
 
 safe_read = read_text_strict
 
 __all__ = ["configure_utf8_io", "extract_chapter_num", "extract_prose_paragraphs", "safe_read", "validate_chapter_num", "build_context"]
 
 
-class JsonFriendlyParser(argparse.ArgumentParser):
-    def error(self, message: str) -> None:
-        raise ValueError(message)
-
-
 def main() -> int:
     configure_utf8_io()
     as_json = "--json" in sys.argv
-    parser = JsonFriendlyParser(description="ChapterFlow v0.2.1 安全上下文采集脚本")
+    parser = JsonFriendlyParser(description="ChapterFlow v0.2.2 安全上下文采集脚本")
     parser.add_argument("project_dir")
     parser.add_argument("--chapter", type=int, default=None)
     parser.add_argument("--count", type=int, default=1)
     parser.add_argument("--recent", type=int, default=5)
-    parser.add_argument("--mode", choices=["conceive", "write"], default="conceive", help="conceive 可看规划窗口；write 严格阻断未来事实")
+    parser.add_argument("--mode", choices=["conceive", "write"], default="write", help="默认 write（严格隔离未来事实并隐藏最新章号）；conceive 需显式开启")
     parser.add_argument("--obsidian-vault", default=None)
     parser.add_argument("--obsidian-query", default="")
     parser.add_argument("--allow-obsidian-read", action="store_true")
     parser.add_argument("--allow-canon-write", action="store_true", help="显式允许 --out 写到 drafts/ 之外（project:memory:write）")
+    parser.add_argument("--force", action="store_true", help="显式允许覆盖已存在目标文件")
     parser.add_argument("--no-obsidian", action="store_true")
-    parser.add_argument("--out", default=None, help="默认必须位于 <project_dir>/drafts/ 内")
+    parser.add_argument("--out", default=None, help="默认必须位于 <project_dir>/drafts/ 内且禁止覆盖 .state/")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--json", action="store_true")
 
@@ -76,7 +71,15 @@ def main() -> int:
         )
         rendered = json.dumps(packet, ensure_ascii=False, indent=2) + "\n" if args.json else render_context_markdown(packet)
         if args.out:
-            wres = write_context_output(args.out, root, rendered, allow_canon_write=args.allow_canon_write, dry_run=args.dry_run)
+            wres = write_context_output(
+                args.out,
+                root,
+                rendered,
+                permissions=perms,
+                allow_canon_write=args.allow_canon_write,
+                force=args.force,
+                dry_run=args.dry_run,
+            )
             if args.json:
                 packet["output_write"] = wres
                 print(json.dumps(packet, ensure_ascii=False, indent=2))

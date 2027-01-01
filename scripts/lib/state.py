@@ -1,4 +1,14 @@
-"""Persistent chapter state machine, hash-locked approvals, and privacy-safe run manifest (v0.2.1)."""
+"""Persistent chapter state machine, hash-locked approvals, and privacy-safe run manifest (v0.2.2).
+
+Security closure:
+- Initial persisted state for any chapter MUST be `idea` (never approved/promoted/published directly).
+- Transition to `approved` MUST come from `in_review`, and bind non-empty `review_evidence`,
+  `draft_hash`, `packet_hash`, `approver`, and UTC ISO timestamp.
+- `verify_approved_chapter` refuses empty/missing `packet_hash` and validates current draft/packet
+  hashes directly against the LATEST approval record (`approvals[-1]`).
+- Distinguishes first vs repeat promotion.
+- Protects `drafts/.state/` against unauthorized writes from other entry points.
+"""
 
 from __future__ import annotations
 
@@ -14,6 +24,7 @@ from .atomic_io import atomic_write_text, ensure_within_base
 from .chapter_utils import validate_chapter_num
 from .config import anonymize_label, get_local_cache_dir
 from .encoding import read_text_strict
+from .permissions import PermissionSet
 
 MAIN_STATES: tuple[str, ...] = (
     "idea", "outlined", "brief_ready", "drafting", "draft_ready",
@@ -65,6 +76,14 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def assert_not_state_dir(target: Path, project_root: Path) -> None:
+    """Forbid non-state write entry points from overwriting drafts/.state/."""
+    resolved = target.resolve()
+    state_root = (project_root.resolve() / "drafts" / ".state").resolve()
+    if resolved == state_root or state_root in resolved.parents:
+        raise PermissionError(f"refusing write inside protected state directory: {target.name}")
+
+
 def state_file_path(project_root: Path, chapter_number: int) -> Path:
     validate_chapter_num(chapter_number)
     drafts_dir = ensure_within_base(project_root / "drafts", project_root, reject_symlinks=True)
@@ -89,65 +108,131 @@ def save_chapter_state(
     packet_hash: str | None = None,
     draft_path: Path | None = None,
     approver: str | None = None,
+    review_evidence: str | None = None,
     note: str = "",
+    permissions: PermissionSet | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Persist chapter state transition with draft/packet hashes and approval audit trail."""
+    """Persist chapter state transition with strict `idea`-only init and hash+evidence approval locks."""
+    perms = permissions or PermissionSet.default()
+    perms.require("draft:write", "persisting chapter state requires draft:write")
+    if new_status in {"promoted", "published"}:
+        perms.require("chapter:promote", f"transitioning to '{new_status}' requires chapter:promote")
+
     existing = load_chapter_state(project_root, chapter_number)
+    clean_packet_hash = (packet_hash or "").strip() or None
     if existing is None:
-        if new_status not in ALL_STATES:
-            raise InvalidStateTransitionError(f"unknown state: {new_status}")
+        if new_status != "idea":
+            raise InvalidStateTransitionError(
+                f"initial chapter state MUST be 'idea', cannot initialize directly as '{new_status}'"
+            )
         rec: dict[str, Any] = {
-            "schema_version": "2.1.0",
+            "schema_version": "2.2.0",
             "chapter_number": chapter_number,
-            "status": new_status,
-            "packet_hash": packet_hash,
+            "status": "idea",
+            "packet_hash": clean_packet_hash,
             "draft_hash": compute_file_sha256(draft_path) if draft_path else None,
+            "promote_count": 0,
             "approvals": [],
-            "history": [{"from": None, "to": new_status, "at": _utc_now(), "note": note}],
+            "history": [{"from": None, "to": "idea", "at": _utc_now(), "note": note}],
         }
     else:
         cur = str(existing["status"])
         transition_state(cur, new_status)
         rec = dict(existing)
+        rec["schema_version"] = "2.2.0"
         rec["status"] = new_status
-        if packet_hash is not None:
-            rec["packet_hash"] = packet_hash
+        if clean_packet_hash is not None:
+            rec["packet_hash"] = clean_packet_hash
         if draft_path is not None:
             rec["draft_hash"] = compute_file_sha256(draft_path)
         rec.setdefault("history", []).append({"from": cur, "to": new_status, "at": _utc_now(), "note": note})
 
     if new_status == "approved":
+        clean_approver = (approver or "").strip()
+        clean_evidence = (review_evidence or "").strip()
         if not rec.get("draft_hash"):
             raise InvalidStateTransitionError("cannot approve chapter without draft_hash")
+        if not rec.get("packet_hash") or not str(rec["packet_hash"]).strip():
+            raise InvalidStateTransitionError("cannot approve chapter without non-empty packet_hash")
+        if not clean_evidence:
+            raise InvalidStateTransitionError("cannot approve chapter without non-empty review_evidence")
+        if not clean_approver:
+            raise InvalidStateTransitionError("cannot approve chapter without explicit approver")
         rec.setdefault("approvals", []).append({
-            "approver": approver or "author",
+            "approver": clean_approver,
+            "review_evidence": clean_evidence,
             "at": _utc_now(),
             "draft_hash": rec["draft_hash"],
-            "packet_hash": rec.get("packet_hash"),
+            "packet_hash": str(rec["packet_hash"]).strip(),
         })
 
+    if new_status == "promoted":
+        rec["promote_count"] = int(rec.get("promote_count", 0)) + 1
+
     target = state_file_path(project_root, chapter_number)
-    atomic_write_text(target, json.dumps(rec, ensure_ascii=False, indent=2) + "\n", base_dir=project_root, backup=False, dry_run=dry_run)
+    atomic_write_text(
+        target,
+        json.dumps(rec, ensure_ascii=False, indent=2) + "\n",
+        base_dir=project_root,
+        backup=False,
+        dry_run=dry_run,
+    )
     return rec
 
 
-def verify_approved_chapter(project_root: Path, chapter_number: int, draft_path: Path, *, expected_packet_hash: str | None = None) -> dict[str, Any]:
-    """Verify persisted approval state AND unchanged draft/packet hashes before promote or approved sync."""
+def verify_approved_chapter(
+    project_root: Path,
+    chapter_number: int,
+    draft_path: Path,
+    *,
+    expected_packet_hash: str | None = None,
+) -> dict[str, Any]:
+    """Verify persisted approval state, non-empty hashes, and match against LATEST approval entry."""
     rec = load_chapter_state(project_root, chapter_number)
     if rec is None:
-        raise InvalidStateTransitionError(f"no persisted state record found for chapter {chapter_number}; must be reviewed and approved first")
+        raise InvalidStateTransitionError(
+            f"no persisted state record found for chapter {chapter_number}; must start at 'idea', be reviewed, and approved"
+        )
     status = rec.get("status")
     if status not in {"approved", "promoted"}:
         raise InvalidStateTransitionError(f"chapter {chapter_number} status is '{status}', must be 'approved' (or 'promoted')")
-    if not rec.get("approvals"):
+    approvals = rec.get("approvals")
+    if not isinstance(approvals, list) or not approvals:
         raise InvalidStateTransitionError(f"chapter {chapter_number} has no recorded approval entry")
+    latest = approvals[-1]
+    if not isinstance(latest, dict):
+        raise InvalidStateTransitionError(f"chapter {chapter_number} latest approval entry is malformed")
+
+    latest_draft_hash = str(latest.get("draft_hash") or "").strip()
+    latest_packet_hash = str(latest.get("packet_hash") or "").strip()
+    latest_approver = str(latest.get("approver") or "").strip()
+    latest_evidence = str(latest.get("review_evidence") or "").strip()
+    if not (latest_draft_hash and latest_packet_hash and latest_approver and latest_evidence):
+        raise InvalidStateTransitionError(
+            f"chapter {chapter_number} approval entry missing required binding fields (draft_hash/packet_hash/approver/review_evidence)"
+        )
+
     cur_hash = compute_file_sha256(draft_path)
-    recorded_hash = rec.get("draft_hash")
-    if not recorded_hash or cur_hash != recorded_hash:
-        raise InvalidStateTransitionError(f"draft content hash changed since approval for chapter {chapter_number}; re-review and re-approve required")
-    if expected_packet_hash is not None and rec.get("packet_hash") and rec["packet_hash"] != expected_packet_hash:
-        raise InvalidStateTransitionError(f"packet_hash mismatch for chapter {chapter_number}")
+    if cur_hash != latest_draft_hash:
+        raise InvalidStateTransitionError(
+            f"draft content hash changed since latest approval for chapter {chapter_number}; re-review and re-approve required"
+        )
+
+    # Empty packet_hash MUST NEVER bypass verification!
+    rec_pkt_hash = str(rec.get("packet_hash") or "").strip()
+    if not rec_pkt_hash or rec_pkt_hash != latest_packet_hash:
+        raise InvalidStateTransitionError(
+            f"recorded packet_hash missing or diverged from latest approval for chapter {chapter_number}"
+        )
+    if expected_packet_hash is not None:
+        exp_clean = expected_packet_hash.strip()
+        if not exp_clean:
+            raise InvalidStateTransitionError("empty expected_packet_hash is forbidden")
+        if exp_clean != latest_packet_hash:
+            raise InvalidStateTransitionError(
+                f"supplied packet_hash does not match latest approval for chapter {chapter_number}"
+            )
     return rec
 
 

@@ -194,12 +194,12 @@ class TestFourDefects(unittest.TestCase):
         self.assertGreaterEqual(len(rep["registry_collisions"]), 1)
 
     def test_entity_05_approved_new_within_budget(self) -> None:
-        reg = {"entities": [{"canonical_name": "宋明远"}]}
+        reg = {"entities": [{"canonical_name": "宋明远", "status": "approved"}]}
         rep = audit_entities("# 第1章\n“站住。”周巡检说。\n", registry=reg, approved_new_names=["周巡检"], max_new_named=2)
         self.assertEqual(rep["status"], "PASS")
 
     def test_entity_06_role_labels_do_not_trigger_character_noise(self) -> None:
-        reg = {"entities": [{"canonical_name": "宋明远"}]}
+        reg = {"entities": [{"canonical_name": "宋明远", "status": "approved"}]}
         rep = audit_entities("# 第1章\n值班员递过表格，卖饼老太收起竹筐，巡检员转身离开。\n", registry=reg)
         self.assertEqual(rep["blocking_count"], 0)
         self.assertEqual(len([c for c in rep["unregistered_candidates"] if c["confidence"] >= 0.72]), 0)

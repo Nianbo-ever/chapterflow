@@ -1,12 +1,14 @@
-"""REAL stateful 3×10 serial simulation (v0.2.1):
-Every chapter has:
+"""Stateful Pipeline Simulation (3×10 有状态管道模拟 — NOT real LLM prose generation!).
+
+Every chapter simulates structured pipeline handoffs with:
 - 2 scenes linked by non-empty causal_edges (plus cross-chapter hook/foreshadow debt tracking)
 - Foreshadowing plant (ch1, ch4) and payoff (ch3, ch8, ch10)
 - Relationship state transitions
 - Verified resource conservation (before + delta = after)
 - Approved new entity additions respecting <= 2/chapter budget
-- Persisted chapter state transitions (idea -> ... -> approved -> promoted) with draft_hash
-- Retrospective future-fact isolation check in strict write mode!
+- Strict persisted chapter state progression (`idea -> outlined -> brief_ready -> drafting ->
+  draft_ready -> in_review -> approved -> promoted`) with non-empty packet_hash & review_evidence
+- Write-mode future isolation (hides future windows AND latest chapter / count metadata!).
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from lib.context_builder import build_context  # noqa: E402
 from lib.entities import audit_entities  # noqa: E402
 from lib.logic_check import check_causal_graph  # noqa: E402
 from lib.reconcile import reconcile_prose_with_graph  # noqa: E402
+from lib.permissions import PermissionSet  # noqa: E402
 from lib.state import save_chapter_state, verify_approved_chapter  # noqa: E402
 from lib.writer_packet import build_writer_packet, verify_packet_hash  # noqa: E402
 
@@ -177,12 +180,26 @@ class TestSerialSimulationReal(unittest.TestCase):
                 )
                 self.assertTrue(verify_packet_hash(pkt))
 
-                # Persist state machine progression: draft_ready -> in_review -> approved -> promoted.
-                save_chapter_state(proj, chapter_number=ch, new_status="draft_ready", packet_hash=pkt["packet_hash"], draft_path=draft_file)
-                save_chapter_state(proj, chapter_number=ch, new_status="in_review", draft_path=draft_file)
-                save_chapter_state(proj, chapter_number=ch, new_status="approved", draft_path=draft_file, approver="test_author")
+                # Strict v0.2.2 persisted state machine: MUST start at `idea`!
+                promo_perms = PermissionSet.from_grants(["chapter:promote", "project:memory:write"])
+                save_chapter_state(proj, chapter_number=ch, new_status="idea", permissions=promo_perms)
+                save_chapter_state(proj, chapter_number=ch, new_status="outlined", permissions=promo_perms)
+                save_chapter_state(proj, chapter_number=ch, new_status="brief_ready", packet_hash=pkt["packet_hash"], permissions=promo_perms)
+                save_chapter_state(proj, chapter_number=ch, new_status="drafting", permissions=promo_perms)
+                save_chapter_state(proj, chapter_number=ch, new_status="draft_ready", draft_path=draft_file, permissions=promo_perms)
+                save_chapter_state(proj, chapter_number=ch, new_status="in_review", draft_path=draft_file, permissions=promo_perms)
+                save_chapter_state(
+                    proj,
+                    chapter_number=ch,
+                    new_status="approved",
+                    draft_path=draft_file,
+                    packet_hash=pkt["packet_hash"],
+                    approver="test_author",
+                    review_evidence=f"pipeline_sim_gate_pass_ch{ch:02d}",
+                    permissions=promo_perms,
+                )
                 verify_approved_chapter(proj, ch, draft_file, expected_packet_hash=pkt["packet_hash"])
-                save_chapter_state(proj, chapter_number=ch, new_status="promoted", draft_path=draft_file)
+                save_chapter_state(proj, chapter_number=ch, new_status="promoted", draft_path=draft_file, permissions=promo_perms)
 
                 # Promote approved new entity into registry for subsequent chapters.
                 if new_ent:
@@ -208,12 +225,15 @@ class TestSerialSimulationReal(unittest.TestCase):
             self.assertTrue(any("paid_off" in v for v in foreshadow_ledger.values()))
             self.assertEqual(len(registry["entities"]), 7)
 
-            # Verify strict write-mode future isolation at chapter 3 hides ch >= 3 foreshadowing AND future recovery windows!
+            # Verify strict write-mode future isolation hides ch >= 3 foreshadowing, future windows, AND latest/count metadata!
             ctx_w3 = build_context(proj, target_chapter=3, mode="write", dry_run=True)
             self.assertEqual([e["chapter"] for e in ctx_w3["recent_summaries"]], [1, 2])
-            self.assertEqual(ctx_w3["ledger"]["foreshadowing_alerts"], [])  # F01 window starts ch4 > ch3 -> hidden in write mode!
+            self.assertEqual(ctx_w3["ledger"]["foreshadowing_alerts"], [])
+            self.assertNotIn("latest_detected_chapter", ctx_w3)
+            self.assertNotIn("chapter_files_count", ctx_w3)
             ctx_c3 = build_context(proj, target_chapter=3, mode="conceive", dry_run=True)
-            self.assertEqual([a["id"] for a in ctx_c3["ledger"]["foreshadowing_alerts"]], ["F01"])  # visible in conceive mode!
+            self.assertEqual([a["id"] for a in ctx_c3["ledger"]["foreshadowing_alerts"]], ["F01"])
+            self.assertIn("latest_detected_chapter", ctx_c3)
 
     def test_group_a_cyber(self) -> None:
         self._run_arc("cyber_real", "配额券", 20, "宋明远", "七号水站", "值班员")

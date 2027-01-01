@@ -1,4 +1,4 @@
-task_id,blind_label,logic_errors_count,omission_fragment_count,metaphor_count,unregistered_entities_count,logic_score_1_5,clarity_score_1_5,language_score_1_5,naming_score_1_5,metaphor_score_1_5,hook_score_1_5,accept_yes_no,notes
+task_id,blind_label,logic_errors_count,omission_fragment_count,metaphor_count,excess_metaphor_count,unregistered_entities_count,logic_score_1_5,clarity_score_1_5,language_score_1_5,naming_score_1_5,metaphor_score_1_5,hook_score_1_5,accept_yes_no,notes
 G01,A,,,,,,,,,,,,,
 G01,B,,,,,,,,,,,,,
 G02,A,,,,,,,,,,,,,

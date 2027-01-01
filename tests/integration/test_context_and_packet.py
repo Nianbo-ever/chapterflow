@@ -125,10 +125,12 @@ class TestContextAndWriterPacket(unittest.TestCase):
             }, ensure_ascii=False), encoding="utf-8")
 
             perms = PermissionSet.from_grants(["context:obsidian:read"])
-            pkt = build_context(proj, target_chapter=3, permissions=perms, explicit_obsidian_vault=str(vault), dry_run=True)
-            self.assertEqual([e["chapter"] for e in pkt["recent_summaries"]], [1, 2])
-            self.assertIn("湿手印", pkt["prev_anchor"]["tail_text"])
-            self.assertNotIn("未来", json.dumps(pkt, ensure_ascii=False))
+            pkt_w = build_context(proj, target_chapter=3, mode="write", permissions=perms, explicit_obsidian_vault=str(vault), dry_run=True)
+            self.assertEqual([e["chapter"] for e in pkt_w["recent_summaries"]], [1, 2])
+            self.assertIn("湿手印", pkt_w["prev_anchor"]["tail_text"])
+            self.assertNotIn("未来", json.dumps(pkt_w, ensure_ascii=False))
+            self.assertEqual(pkt_w["obsidian_references"]["webnovel_assistant"]["foreshadowing_alerts"], [])
+            pkt = build_context(proj, target_chapter=3, mode="conceive", permissions=perms, explicit_obsidian_vault=str(vault), dry_run=True)
             self.assertEqual([f["title"] for f in pkt["obsidian_references"]["webnovel_assistant"]["foreshadowing_alerts"]], ["旧湿手印"])
             self.assertEqual([t["title"] for t in pkt["obsidian_references"]["webnovel_assistant"]["timeline_nodes"]], ["停水检修"])
 

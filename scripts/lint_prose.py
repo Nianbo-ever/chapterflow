@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import statistics
@@ -22,7 +21,7 @@ from lib.entities import audit_entities, load_registry  # noqa: E402
 from lib.language_integrity import audit_language_integrity  # noqa: E402
 from lib.metaphors import audit_metaphors  # noqa: E402
 from lib.metrics import CJK_RE, QUOTE_RE, count_segment_words, strip_frontmatter_preserve_lines  # noqa: E402
-from lib.reporting import emit_error, map_exception_to_exit_code  # noqa: E402
+from lib.reporting import JsonFriendlyParser, emit_error, map_exception_to_exit_code  # noqa: E402
 
 AUTHOR_CANONICAL_ALIASES = {
     "肘子": "会说话的肘子", "会说话的肘子": "会说话的肘子", "zhouzi": "会说话的肘子",
@@ -418,7 +417,8 @@ def lint_file(
 
 def main() -> int:
     configure_utf8_io()
-    parser = argparse.ArgumentParser(description="ChapterFlow v0.2 正文纯净度与质量门禁脚本")
+    as_json = "--json" in sys.argv
+    parser = JsonFriendlyParser(description="ChapterFlow v0.2.2 正文纯净度与质量门禁脚本")
     parser.add_argument("file")
     parser.add_argument("--author", default=None)
     parser.add_argument("--platform", choices=["tomato", "qidian", "jjwxc"], default="tomato")
@@ -426,9 +426,15 @@ def main() -> int:
     parser.add_argument("--registry", default=None)
     parser.add_argument("--no-memory", action="store_true")
     parser.add_argument("--no-quality-gates", action="store_true")
-    parser.add_argument("--strict", action="store_true")
+    parser.add_argument("--strict", action="store_true", default=True)
+    parser.add_argument("--no-strict", action="store_true")
     parser.add_argument("--json", action="store_true")
-    args = parser.parse_args()
+    try:
+        args = parser.parse_args()
+        strict = not args.no_strict
+    except Exception as exc:
+        code, msg = map_exception_to_exit_code(exc)
+        return emit_error(code, msg, as_json=as_json)
 
     result, err = lint_file(
         Path(args.file),
@@ -459,7 +465,7 @@ def main() -> int:
 
     if result["blocking_count"] > 0:
         return exit_codes.CHECK_FAILED
-    if args.strict and result["review_required_count"] > 0:
+    if strict and result["review_required_count"] > 0:
         return exit_codes.CHECK_FAILED
     return exit_codes.OK
 

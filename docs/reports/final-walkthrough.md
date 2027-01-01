@@ -1,125 +1,88 @@
-# ChapterFlow v0.2.1 最终交付 Walkthrough
+# ChapterFlow v0.2.2 最终交付 Walkthrough
 
 - **交付日期**：2027-01-01
 - **主目录**：`<SKILL_DIR>`
-- **当前状态**：`v0.2.1` — 门禁接通、安全闭环、对抗评测与报告口径纠错完成，**停在本地待作者审查状态**（v0.2.1 未 commit、未 push、未同步、未发布、未创建 `LICENSE`）
-- **次要候选（只记录、未修改）**：`<SECONDARY_CANDIDATE>/chapterflow-director`（评分 63）
+- **当前状态**：`v0.2.2` — 输入可信、审批可信、Holdout 泛化与盲评管线完成，**停在本地待作者审查状态**（未 commit、未 push、未上传同步、未发布、未创建 `LICENSE`）
 
-> **诚实性声明**：本文档严格区分“确定性工程/门禁/合成对抗测试已验证”与“小说主观写作质量尚待人工盲评”。**脚本运行成功 ≠ 小说质量已经证明提升；合成对抗通过 ≠ 真实多章创作误报率/漏报率也为 0。**
-
----
-
-## 1. v0.2.1 核心改动摘要
-
-### P0 门禁接通
-1. **默认严格检查（`strict=True`）**：`scripts/check_chapter.py` / `chapterflow.py check` 缺少因果图、实体注册表或 Brief/Packet 时显式失败并列明缺失门禁；提供 `--allow-missing-gates` 仅作诊断（输出 `INCOMPLETE_DIAGNOSTIC`）。
-2. **正文↔因果图对账（`scripts/lib/reconcile.py`）**：串联 `1b_reconcile` 阶段，核对场景参与者、关键事件顺序（全锚点查存在、去前序共有词查倒置）、知识盲区泄露候选、章节终局资源结算、未登记实体交叉引用与未声明道具/规则；无法确定性裁决项输出为 `candidates_for_logic_auditor`（`REVIEW_REQUIRED`），不伪装为 `PASS`。
-3. **实体治理接通 Brief/Packet**：尊重 `status`（仅 `approved` 与本章预批准可用，`candidate`/`retired` 报警）；修复“顾长夜”被截断为“顾长”及黏连介词；增强组织/地点/能力/道具/术语召回并加载唯一禁用词表 `config/example_pollution_blocklist.json`。
-4. **语言完整性对抗规则与负控制**：覆盖“因为，所以他只能点头。”、“把东西递过去。”、对话残句、缺否定词/量词/连接词、主宾错位与指代不清；放行合法 `？！`/`！？`、系统面板、口语省略与短促定格。修复 `prev_ch` 空串命中 `"上下里外前后"`、“时钟嘀嗒”误判人物及“看向顾长夜”误吞“向”字。
-5. **路由否定与复合意图**：输出权限字段更名为 `suggested_permissions`（附 `authorization_status: NOT_GRANTED_ADVISORY_ONLY`，非授权结果）；修复“先别写正文，给我三个方向”（→ `conceive`）、“只润色不改剧情”（→ `humanizer-zh`）、“不要回写 Obsidian/不要定稿”（禁写权限）；Schema 通过率分母仅计真正生成 `task` 的样本（`93/93`）。
-6. **比喻门禁接通 Writer Packet**：支持按比喻跨度精确白名单豁免（须提供非空 `reason`，绝不豁免整行）、禁用来源域、短章收紧预算、隐性比喻/拟人/意象堆叠候选。
-
-### P1 安全闭环与内容/评测纠错
-1. **统一外部根边界与写权限**：`packet`、`propose-memory`、`context --out`（默认限 `drafts/`，Canon 须 `--allow-canon-write`）、`init --force`（须 `--allow-overwrite`）、`promote --report`、`sync` 均禁止目标目录自证合法。
-2. **配置唯一事实源（SSOT）**：移除代码内静默回退默认值；`config/defaults.json` 缺失或损坏时硬失败。
-3. **未来事实隔离（按已测路径诚实表述）**：区分 `conceive`（可看未来规划）与 `write`（禁看未来事实）；当前已测试覆盖 `setting`、`ledger`、`outline`、`WebNovel Assistant`、上一章锚点、伏笔回收窗口、Obsidian 文件名/相对路径与正文。**不宣称覆盖未测的任意自由格式文本或未结构化外部输入。**
-4. **状态机持久化与 Run Manifest**：审批状态、`packet_hash` 与 `draft_hash` 持久化至 `drafts/.state/chXX_state.json`，`promote`/`sync` 默认验证已批准且 hash 未变；每次 CLI 运行自动持久化脱敏 Run Manifest 至系统缓存目录（`--dry-run` 不写盘）。
-5. **统一 JSON 错误协议与 `PARTIAL` 恢复**：`argparse`、委托旧脚本、配置/注册表/Schema 加载错误均输出稳定 JSON 与退出码（`0/1/2/3/4/5/10`）；事务回滚失败时返回 `PARTIAL`（`exit=5`）并列明已写/未写/恢复路径。
-6. **Writer Packet 强化与事务双写**：递归嵌套污染检测、完整 JSON + Markdown 双预算、`packet_hash` 覆盖全部终态字段、JSON 与 MD 双文件纳入 `MultiFileTransaction`。
-7. **legacy 示例移出与知识包补强**：旧版 `authors/`、`genres/`、`craft/` 共 20 份完整示例移至 `<BACKUP_DIR>/legacy-v01-examples-20270101`（包内仅留跳转说明）；6 套脱敏 `packs/genres/*/writing.md` 补回可执行方法（保持脱敏）。
-8. **评测升级**：36 黄金任务补齐固定夹具与可执行管线 `tests/golden/run_golden_pipeline.py`；3×10 连载模拟升级为真实有状态推进（非空 `causal_edges`、伏笔/关系/资源/钩子债务/实体新增与状态持久化）。
-9. **合成示例同步更新**：v0.2.1 更严格的多主体代词检查真实检出了 `examples/synthetic-demo/ch01_draft.md` L13 的“他先蹲到”（前邻同时出现值班员与宋明远），已澄清为“宋明远先蹲到”；并按 `v2.1.0` 重建 `ch01_writer_packet.json`/`.md`（`packet_hash: 0fdf2f0b0e3dae59`，`hash_ok: true`）。
+> **诚实性声明**：本文档严格区分“确定性工程/门禁/合成 Holdout 测试”与“真实连载写作质量”。**未完成双版本 LLM 正文生成与人工盲评前，不得宣称真实写作质量或四类错误率已下降。**
 
 ---
 
-## 2. 精确项目口径（程序实测统计）
+## 1. v0.2.2 核心改动
+
+### P0 输入可信
+1. **统一 `check` Schema 与跨文件对账（`scripts/lib/consistency.py`）**：强制校验 `causal_graph`、`entity_registry`、`brief`、`writer_packet` 四份 JSON Schema 与 `packet_hash`；空对象 `{}`、缺字段、未知 `status`、`schema_version` 漂移、错配章节/`causal_graph_ref`/`registered_entities`/`scene_contracts`/`causal_edges` 全部 `FAIL`。修正 `examples/synthetic-demo/ch01_brief.json` 的 `schema_version` 为 `2.0.0`（对齐 Schema `const: "2.0.0"`），`writer-packet.schema.json` 收紧为 `const: "2.1.0"`。
+2. **`--allow-missing-gates` 返回 `PARTIAL=5`**：禁止诊断缺门禁返回 `exit 0`；状态（`INCOMPLETE_DIAGNOSTIC`）、退出码（`5`）、JSON `exit_code` 三者一致。
+3. **统一 CLI `--chapter` 透传与单项严格默认**：`chapterflow.py check` 透传 `--chapter` 与 `--metaphor-budget`；`check-entities`/`check-metaphors`/`check-language`/`check-logic`/`lint_prose.py` 默认 `strict=True`（`--no-strict` 标注 `diagnostic_non_strict`）。
+4. **Brief 与 Packet 严格交集预算合并 + 比喻白名单收紧**：`max_total`/`max_major`/`max_explicit` 取最小值（CLI `--metaphor-budget` 只能收紧不得放宽），`approved_names` 取交集，`forbidden_domains` 取并集；比喻白名单要求完整喻体（禁止裸“像/仿佛”）、非空 `reason`、可选 `chapter` 与 `max_uses`（默认 `1`），且须完整包裹比喻跨度。
+
+### P0 审批可信与工程收口
+1. **状态机强约束（`scripts/lib/state.py`）**：首次状态只能为 `idea`（禁直接初始化 `approved`/`promoted`/`published`）；`approved` 须来自 `in_review` 并绑定非空 `review_evidence`、`draft_hash`、`packet_hash`、`approver` 与 UTC 时间戳；`verify_approved_chapter` 禁空值绕过并对齐 `approvals[-1]`；`promote` 区分 `first`/`repeat`（重复需 `--force`）。
+2. **全写入口 `PermissionSet` 与防覆盖**：`packet`、`propose-memory`、`context`、`state`、`init-project`（含首次创建 `memory/` 须 `--allow-init-memory`）、`check --sync-obsidian` 全部强制校验 `PermissionSet`，禁止覆写 `drafts/.state/` 与已有草稿/报告/packet（无 `--force` 拒绝）。
+3. **默认 `mode=write` 与增强未来过滤**：`context` 默认 `mode=write` 并隐藏 `latest_detected_chapter` 与 `chapter_files_count`；`chapter_utils.py` 补齐 `ch99`、裸 `99章`、跨目标范围（如目标 5 时 `第3-12章`）、多行未来标题块与结构化章节范围过滤。
+4. **配置 Schema 校验与导入解耦**：新增 `schemas/defaults-config.schema.json`，移除 `permissions.py` 导入期配置读取，损坏配置稳定输出 JSON；全部脚本统一共享 `JsonFriendlyParser` 与规范化退出码。
+
+### P1 Holdout 泛化与盲评管线
+1. **实体与路由缺陷修复**：未知 `status` 阻断；`major` 预算计入预批准重要实体；支持复姓/四字名与称号型人物；修复 `顾长夜` 截断、`沈砚刚` 副词吞入、`站在` 误判地点及前缀 `{2,7}` 截断；路由阻断番茄食物误触发、“不要读 Obsidian”与分句否定作用域。
+2. **36 黄金任务去模板化与盲评管线**：36 题全部升级为双场景、非空 `causal_edges`、完整四 Schema 夹具与验证过的 `packet_hash`，补齐 1/3/5 锚点、硬伤扣分与通过线；`run_golden_pipeline.py` 在双版本样本缺失时硬失败，支持生成随机 A/B 盲评包与人工分汇总（空表保持 `UNVERIFIED_PENDING_HUMAN_REVIEW`）。
+3. **命名与资产清理**：3×10 测试明确命名为有状态管道模拟（非真实 LLM 正文抽取）；`data/author_assets.json` 移至本地备份并更新 `NOTICE.md` 与 `data/README.md`。
+
+---
+
+## 2. 精确统计口径（可拉取快照 vs 本地忽略）
 
 | 指标 | 实测数值 | 口径说明 |
 |---|---|---|
-| 业务文件总数 | **174** | 不含 `.git/`、`__pycache__/`、`*.pyc` |
-| `SKILL.md` 字符数 | **2,965**（正文 `2,700` / 非空白 `2,676`） | 含 YAML frontmatter 与空白符总字符数 |
-| `scripts/lib/` 模块数 | **20**（含 `__init__.py` 为 **21**） | 新增 `reconcile.py` |
-| `scripts/` 顶层脚本数 | **9** | `chapterflow.py` + 8 兼容入口 |
-| `references/` / `modes/` / `schemas/` / `templates/` | **10 / 6 / 10 / 10** | 按文件计 |
-| `packs/` Markdown 文件数 | **33** | `genres` 18 + `mechanisms` 12 + `craft` 3 |
-| `examples/synthetic-demo/` 文件数 | **9** | 新增 `ch01_brief.json`，重建 `ch01_writer_packet.*` |
-| legacy 跳转目录文件数 | `stages` 7 / `genres` 6 / `authors` 11 / `craft` 3 | 完整旧示例已移出至本地备份 |
-| `data/obsidian_vault_cache.json` 状态 | **仍存在于磁盘（79 字节，gitignored）** | v0.2+ 不再读取或写入；保留待作者手工清理 |
-| `LICENSE` 状态 | **不存在** | 许可证未定前保持不创建，选项见 [license-options.md](../license-options.md) |
-| 统计数据集口径 | **60 条目 / 179,512,438 汉字 / 71,389 章** | 见 [DATA.md](../../DATA.md)；无原始语料/逐章数组，章节合并中位数不可复算 |
+| 可拉取快照文件数 | **176** | 现存 `git ls-files`（172，已剔除移出的 `data/author_assets.json`）+ 未跟踪非忽略文件（4） |
+| 本地 `.gitignore` 忽略文件 | `data/obsidian_vault_cache.json`（1 项，79B） | **不在可拉取快照内**；`v0.2+` 停用（不含 `__pycache__`） |
+| `scripts/lib/` 模块数 | **21**（不含 `__init__.py`） | 新增 `consistency.py` |
+| `schemas/` 数量 | **11** | 新增 `defaults-config.schema.json` |
+| `SKILL.md` 字符数 | **2,965** | 含 frontmatter 与空白符 |
+| `data/author_assets.json` | **已移出包内** | 归档至 `<BACKUP_DIR>/legacy-v01-examples-20270101/author_assets.json` |
+| `LICENSE` | **不存在** | 未定前保持不创建 |
 
 ---
 
 ## 3. 测试命令与真实结果
 
-| 测试项 | 命令 | 真实结果 |
+| 测试项 | 命令 | 实际结果 |
 |---|---|---|
-| 安全与工程门禁 | `python -m unittest tests/unit/test_safety.py -v` | **24/24 OK**（3.521s，exit 0） |
-| 四类缺陷专项回归 | `python -m unittest tests/unit/test_four_defects.py -v` | **29/29 OK**（0.006s，exit 0） |
-| 埋雷 vs 干净对抗测试 | `python -m unittest tests/unit/test_adversarial.py -v` | **3/3 OK**（0.006s，exit 0；矩阵见下节） |
-| 路由评测（120+20） | `python tests/routing/run_routing_eval.py` | **Skill 140/140 (100.0%) / Mode 140/140 (100.0%) / Schema 93/93 (100.0%) / 权限否定 11/11**（0 失配，exit 0） |
-| 上下文/Packet/Manifest | `python -m unittest tests/integration/test_context_and_packet.py -v` | **6/6 OK**（0.026s，exit 0） |
-| 3×10 有状态连载模拟 | `python -m unittest tests/integration/test_serial_simulation.py -v` | **3/3 OK**（1.674s，exit 0） |
-| 性能基准 | `python -m unittest tests/integration/test_performance.py -v` | **4/4 OK**（6.666s，exit 0；明细见下节） |
-| 36 黄金任务夹具管线 | `python tests/golden/run_golden_pipeline.py` | **36/36 夹具合法**（exit 0；LLM 双版本输出未执行，人工盲评 `UNVERIFIED_PENDING_HUMAN_REVIEW`） |
-| 合成示范全链路严格门禁 | `python scripts/chapterflow.py check examples/synthetic-demo/ch01_draft.md --causal-graph examples/synthetic-demo/ch01_causal_graph.json --registry examples/synthetic-demo/entity_registry.json --brief examples/synthetic-demo/ch01_brief.json --target 400 --draft-mode --json` | **PASS**（442.49ms，exit 0；8/8 阶段无阻断无复核；`pure_words=410`） |
-| 统一评测入口 | `python scripts/chapterflow.py eval --include-perf --json` | **7/7 套件 PASS**（exit 0） |
-| 脱敏零污染扫描 | 扫描 `packs/` + `data/mechanism_assets.json`（34 文件 × 46 禁用词） | **0 hits** |
-| Writer Packet 终态校验 | `verify_packet_hash` + `validate_instance` | `schema_version=2.1.0`，`packet_hash=0fdf2f0b0e3dae59`，`hash_ok=True`，`rendered_markdown_chars=959` |
+| 安全与闭环（含 v0.2.2 新回归） | `python -m unittest tests/unit/test_safety.py -v` | **30/30 OK**（5.985s，exit 0） |
+| 四类缺陷专项 | `python -m unittest tests/unit/test_four_defects.py -v` | **29/29 OK**（0.009s，exit 0） |
+| 埋雷 vs 干净对抗 | `python -m unittest tests/unit/test_adversarial.py -v` | **3/3 OK**（0.006s；TP=23/FN=0/TN=7/FP=0） |
+| 独立 Holdout 泛化 | `python -m unittest tests/unit/test_holdout.py -v` | **4/4 OK**（0.010s；明细见下节） |
+| 路由总评 | `python tests/routing/run_routing_eval.py` | **140/140 (100.0%)** / Schema **93/93 (100.0%)** / 权限否定 **11/11**（exit 0） |
+| 上下文/Packet/Manifest | `python -m unittest tests/integration/test_context_and_packet.py -v` | **6/6 OK**（0.033s，exit 0） |
+| 3×10 有状态管道模拟 | `python -m unittest tests/integration/test_serial_simulation.py -v` | **3/3 OK**（3.193s，exit 0） |
+| 36 黄金任务四 Schema 管线 | `python tests/golden/run_golden_pipeline.py` | **36/36 夹具合法**（exit 0；`UNVERIFIED_PENDING_HUMAN_REVIEW`） |
+| 性能基准 | `python -m unittest tests/integration/test_performance.py -v` | **4/4 OK**（6.823s；100章 `70.44ms` / 1000章增量 `630.5ms` / 单章严格门禁 `670.6ms` / 10,000笔记 `485.88ms` 读 5 篇/2,700B） |
+| 合成示范五件套严格门禁 | `python scripts/chapterflow.py check ... --brief ... --packet ... --chapter 1 --target 400 --draft-mode --json` | **PASS**（425.32ms，exit 0） |
+| 统一评测入口 | `python scripts/chapterflow.py eval --include-perf --json` | **9/9 套件 PASS**（exit 0） |
 
-### 对抗样本矩阵（合成埋雷 vs 干净对照）
-- **样本性质**：`tests/unit/test_adversarial.py` 中 1 篇埋雷合成短章（23 个预期检出埋雷点）与 1 篇干净对照短章（7 项预期零误报负控制），**非真实小说抽样**。
-- **检出（TP）**：`23 / 23`
-- **漏检（FN）与漏报率（FNR）**：`0 / 23`（`0.0%`；`missed_mines: []`）
-- **正确放行（TN）**：`7 / 7`
-- **误报（FP）与误报率（FPR）**：`0 / 7`（`0.0%`；`false_positives: []`）
+### Holdout 逐篇泛化报告（如实保留首次盲测与修复后复测）
+- **首次盲测（修复前，发现 4 处真实缺陷）**：`17` 篇 → `TP=13, FN=0, TN=2, FP=2, FNR=0.0%, FPR=50.0%, localization=12/13`（暴露 `站` 误匹配动词“站在”、`ORG_OR_PLACE_RE` `{2,7}` 截断“沈砚”、前缀清洗漏掉副词/量词、`reconcile.py` 把地点子串“石渡口”当作事件顺序锚点，以及路由 4 条“番茄+书名/题材”误拦）。
+- **修复后复测**：`17` 篇 → `TP=13, FN=0, TN=4, FP=0, FNR=0.0%, FPR=0.0%, localization=13/13`；独立路由 `6/6`；`major` 预批准预算与未知 `status` 测试通过；裸 `像` 白名单拒绝与章节/次数限制通过。
 
-> 警告：在仅含 23 埋雷点 / 7 负控制的合成对抗样章上取得 0%/0%，**仅证明当前实现拦截了已编码的对抗模式**，不代表在未知真实章节上的泛化误差为 0。
-
-### 路由评测指标与分母说明
-- **Skill 选择准确率**：`140 / 140 = 100.0%`（120 基础 + 20 对抗合成请求）
-- **模式准确率**：`140 / 140 = 100.0%`（120 基础 + 20 对抗合成请求）
-- **Task Schema 通过率**：`93 / 93 = 100.0%`（分母**仅**为真正生成结构化 `task` 对象的 93 条触发样本；其余 47 条为正确拒触发或交接样本）
-- **权限否定检查**：`11 / 11`（验证 `suggested_permissions` 不含被否定的写权限）
-
-### 实测性能与负载说明
-| 场景 | 目标 | 实测耗时 | 合成负载与 I/O 明细 |
-|---|---|---|---|
-| 100 章上下文构建 | `< 2,000ms` | **`68.9ms`** | ~25B/文件，`warm cache=no`，扫描 101 文件 / 读取 140B |
-| 1,000 章增量构建 | `< 5,000ms` | **`638.08ms`** | ~25B/文件，`warm cache=yes`，新增 1 文件，扫描 1,002 文件 / 读取 37B |
-| 单章严格门禁 | `< 1,000ms` | **`607.8ms`**（独立 CLI 复测 `442.49ms`） | `examples/synthetic-demo/ch01_draft.md`（410 纯字）串联 8 阶 |
-| 10,000 篇 Obsidian 笔记 | 不全量读正文 | **`460.16ms`** | 扫描 10,000 元数据文件 / 仅读 **5 篇正文 / 2,700B** |
+> **重要局限**：因为上述 4 处修复是在首次盲测暴露缺陷后完成的，所以复测的 `0% / 0%` **不再代表严格未见样本的真实泛化误差**；未来须用新一批完全未参与调试的长篇真实章节重新盲测。
 
 ---
 
 ## 4. 未完成项、未验证项与剩余风险
-
-### 未完成 / 暂缓
-1. **双版本 LLM 正文生成与人工盲评**：36 黄金任务夹具已就绪，但未调用真实 LLM 生成双版本正文，未填写 `docs/evals/blind-eval-pack/scoring_sheet.csv`（`UNVERIFIED_PENDING_HUMAN_REVIEW`）。
-2. **真实语料定向二次蒸馏**：因缺少原始语料及权利依据而合规跳过。
-3. **`LICENSE` 创建**：待作者在 MIT / Apache-2.0 间决策（见 [license-options.md](../license-options.md)）。
-4. **旧缓存清理与版本提交**：遗留 `data/obsidian_vault_cache.json` 未删除；`v0.2.1` 变更尚未 commit/push。
-
-### 未验证与剩余风险
-1. **真实小说写作质量提升幅度未验证**：缺乏人工盲评前，不得宣称逻辑、漏字、比喻或命名错误率在真实连载中已下降。
-2. **正则/启发式检出边界**：中文专名提取（尤其 2–3 字新名与罕见姓氏）、隐性比喻/拟人、语法残句、正文↔因果图语义改写对账均可能出现漏报或误报；实际大库（数千字长章）的 FPR/FNR 仍高于合成对照样章。
-3. **未来事实过滤未测自由文本路径**：虽已覆盖上述 7 类结构化/命名路径，但任意未结构化日记、自由格式设定段落仍存在语义泄漏可能。
-4. **跨平台未验证**：仅在 Windows + Python 3.10 实测，macOS/Linux 未测；真实大库 Obsidian 客户端（`.canvas`/`.base`）未测；无管理员权限下 Windows 符号链接创建测试自动降级为路径逃逸校验。
-5. **宿主隔离等级**：单上下文宿主下仅为软隔离，只有宿主提供独立子 Agent 才能实现真隔离。
-6. **统计数据源限制**：`data/metrics_52_novels.json` 无原始切分文本与逐章数组，无法复算章节合并中位数或原始权利依据。
+- **未验证（禁止宣称已提升）**：36 黄金任务双版本真实 LLM 正文未生成，人工盲评未执行（`UNVERIFIED_PENDING_HUMAN_REVIEW`）。
+- **已跳过**：真实语料定向二次蒸馏（无合法授权语料）。
+- **暂缓**：`LICENSE` 未创建；本地忽略文件 `data/obsidian_vault_cache.json` 待作者手工清理。
+- **剩余风险**：启发式正则仍难覆盖高度隐蔽的语义矛盾、跨段复杂指代与无明显词缀新实体；未来事实过滤不覆盖任意未结构化外部自由文本；跨平台（macOS/Linux）与真实 Obsidian 大库未实测。
 
 ---
 
-## 5. 本地备份、检查点与回滚位置
-- **v0.1 完整原始备份**：`<BACKUP_DIR>/chapterflow-20270101-103238`（127 总文件 / 47 业务文件 / SHA-256 0 失配）
-- **v0.2.0-rc1 完整备份**：`<BACKUP_DIR>/chapterflow-v020-rc1-20270101-110047`（168 业务文件 / SHA-256 0 失配）
-- **legacy v0.1 示例归档**：`<BACKUP_DIR>/legacy-v01-examples-20270101`（20 份 `.md`）
-- **v0.2.1 最终检查点清单**：`<BACKUP_DIR>/checkpoints/cp-07-v021-final-manifest.json`
-
-### 回滚方法
-- **回滚至 v0.2.0-rc1**：
+## 5. 备份、检查点与回滚位置
+- **v0.1 完整备份**：`<BACKUP_DIR>/chapterflow-20270101-103238`
+- **v0.2.0-rc1 备份**：`<BACKUP_DIR>/chapterflow-v020-rc1-20270101-110047`
+- **v0.2.1 备份**：`<BACKUP_DIR>/chapterflow-v021-20270101-112010`（174 业务文件 / SHA-256 0 失配）
+- **legacy 示例归档**：`<BACKUP_DIR>/legacy-v01-examples-20270101`（20 份 `.md` + `author_assets.json`）
+- **v0.2.2 最终检查点清单**：`<BACKUP_DIR>/checkpoints/cp-08-v022-final-manifest.json`
+- **回滚至 v0.2.1**：
 ```powershell
-Rename-Item '<SKILL_DIR>' '<BACKUP_DIR>/chapterflow-v021-rolledback'
-Copy-Item '<BACKUP_DIR>/chapterflow-v020-rc1-20270101-110047' '<SKILL_DIR>' -Recurse
+Rename-Item '<SKILL_DIR>' '<BACKUP_DIR>/chapterflow-v022-rolledback'
+Copy-Item '<BACKUP_DIR>/chapterflow-v021-20270101-112010' '<SKILL_DIR>' -Recurse
 ```
-- **回滚至 v0.1 原始状态**：改用 `<BACKUP_DIR>/chapterflow-20270101-103238` 覆盖（注意先移开当前目录，勿直接覆盖备份）。

@@ -156,7 +156,7 @@ def reconcile_prose_with_graph(
             ("direct_consequence", str(sc.get("direct_consequence") or "")),
         ]
         found_positions: list[tuple[str, int, str]] = []
-        prior_texts: list[str] = []
+        prior_texts: list[str] = [str(sc.get("location") or "")] + [str(p.get("name") or "") for p in sc.get("participants", [])]
         for label, ev_text in ev_specs:
             all_anchors = _anchor_keywords(ev_text, limit=8)
             if not all_anchors:

@@ -12,7 +12,6 @@ Security closure:
 
 from __future__ import annotations
 
-import argparse
 import re
 import sys
 from pathlib import Path
@@ -27,14 +26,9 @@ from lib.chapter_utils import extract_chapter_num, validate_chapter_num  # noqa:
 from lib.encoding import configure_utf8_io, read_text_strict  # noqa: E402
 from lib.metrics import extract_prose_paragraphs  # noqa: E402
 from lib.permissions import PermissionSet, ScopeDeniedError  # noqa: E402
-from lib.reporting import emit_error, emit_output, map_exception_to_exit_code  # noqa: E402
+from lib.reporting import JsonFriendlyParser, emit_error, emit_output, map_exception_to_exit_code  # noqa: E402
 from lib.state import InvalidStateTransitionError, save_chapter_state, verify_approved_chapter  # noqa: E402
 from sync_obsidian import parse_six_line_memory  # noqa: E402
-
-
-class JsonFriendlyParser(argparse.ArgumentParser):
-    def error(self, message: str) -> None:
-        raise ValueError(message)
 
 
 def _clean_title(raw_title: str, ch_num: int) -> str:
@@ -77,8 +71,18 @@ def main() -> int:
         validate_chapter_num(ch_num)
         assert ch_num is not None
 
-        # P1.4: Verify persisted approved state and unchanged draft/packet hash!
+        # P0.3 (v0.2.2): Verify persisted approved state, non-empty hashes against LATEST approval entry!
+        if args.packet_hash is not None and not args.packet_hash.strip():
+            raise ValueError("empty --packet-hash is forbidden")
         state_rec = verify_approved_chapter(root, ch_num, draft_path, expected_packet_hash=args.packet_hash)
+        is_repeat = state_rec.get("status") == "promoted"
+        promote_kind = "repeat" if is_repeat else "first"
+        if is_repeat and not args.force:
+            return emit_error(
+                exit_codes.CHECK_FAILED,
+                f"chapter {ch_num} is already promoted (repeat promote requires --force and unchanged hash lock)",
+                as_json=as_json,
+            )
 
         dest_path = ensure_within_base(root / "chapters" / draft_path.name, root, reject_symlinks=True)
         if dest_path.exists() and dest_path != draft_path and not args.force:
@@ -172,17 +176,25 @@ def main() -> int:
             return exit_codes.PARTIAL
 
         if not args.dry_run and state_rec.get("status") == "approved":
-            save_chapter_state(root, chapter_number=ch_num, new_status="promoted", draft_path=draft_path, note="promoted via promote_chapter.py")
+            save_chapter_state(
+                root,
+                chapter_number=ch_num,
+                new_status="promoted",
+                draft_path=draft_path,
+                permissions=perms,
+                note="promoted via promote_chapter.py",
+            )
 
         payload = {
             "status": tx_res.status,
+            "promote_kind": promote_kind,
             "chapter": ch_num,
             "title": short_title,
             "written_files": tx_res.written_files,
             "unwritten_files": tx_res.unwritten_files,
             "dry_run": args.dry_run,
         }
-        emit_output(payload, as_json=as_json, text_lines=[f"[{tx_res.status.upper()}] 第 {ch_num} 章 {short_title} (files={len(tx_res.written_files)})"])
+        emit_output(payload, as_json=as_json, text_lines=[f"[{tx_res.status.upper()}:{promote_kind}] 第 {ch_num} 章 {short_title} (files={len(tx_res.written_files)})"])
         return exit_codes.OK
     except InvalidStateTransitionError as exc:
         return emit_error(exit_codes.CHECK_FAILED, f"STATE_LOCK_FAILED: {exc}", as_json=as_json)

@@ -11,7 +11,6 @@ Security closure:
 
 from __future__ import annotations
 
-import argparse
 import re
 import sys
 from pathlib import Path
@@ -29,15 +28,10 @@ from lib.md_blocks import BlockConflictError  # noqa: E402
 from lib.metrics import extract_prose_paragraphs  # noqa: E402
 from lib.obsidian import resolve_vault_for_operation, upsert_auto_asset_note  # noqa: E402
 from lib.permissions import PermissionSet, ScopeDeniedError  # noqa: E402
-from lib.reporting import emit_error, emit_output, map_exception_to_exit_code  # noqa: E402
+from lib.reporting import JsonFriendlyParser, emit_error, emit_output, map_exception_to_exit_code  # noqa: E402
 from lib.state import InvalidStateTransitionError, verify_approved_chapter  # noqa: E402
 
 INVALID_FS_CHARS_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
-
-
-class JsonFriendlyParser(argparse.ArgumentParser):
-    def error(self, message: str) -> None:
-        raise ValueError(message)
 
 
 def sanitize_filename(name: str) -> str:

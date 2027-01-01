@@ -23,6 +23,7 @@ from .encoding import ChapterFlowIOError, read_text_strict
 from .metrics import CJK_RE, QUOTE_RE, extract_prose_paragraphs
 from .obsidian import index_and_query_notes, resolve_vault_for_operation
 from .permissions import PermissionSet
+from .state import assert_not_state_dir
 
 SKIP_SUFFIX_RE = re.compile(r"(?:_brief|_report|_context|_outline|_arc|_plan|_notes?|_packet)$", re.IGNORECASE)
 TEXT_EXTS = frozenset({".md", ".txt"})
@@ -393,7 +394,7 @@ def build_context(
     count: int = 1,
     recent_k: int = 5,
     budget_chars: int = 14000,
-    mode: str = "conceive",
+    mode: str = "write",
     permissions: PermissionSet | None = None,
     explicit_obsidian_vault: str | None = None,
     obsidian_queries: list[str] | None = None,
@@ -599,15 +600,13 @@ def build_context(
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
     packet: dict[str, Any] = {
-        "schema_version": "2.1.0",
+        "schema_version": "2.2.0",
         "project_ref": anonymize_label(str(project_root)),
         "context_mode": mode,
         "memory_mode": ctx_mode,
-        "latest_detected_chapter": latest_ch,
         "target_chapter": resolved_target,
         "conceive_count": count,
         "target_range": f"第 {resolved_target} 章" if count == 1 else f"第 {resolved_target}–{resolved_target + count - 1} 章",
-        "chapter_files_count": len(all_chapters),
         "prev_anchor": prev_anchor,
         "recent_summaries": recent_summaries,
         "recent_hooks": recent_hooks,
@@ -625,6 +624,10 @@ def build_context(
             "cache_outside_skill_dir": True,
         },
     }
+    # P0.5: Hide latest chapter & total chapter count metadata in strict write mode!
+    if mode == "conceive":
+        packet["latest_detected_chapter"] = latest_ch
+        packet["chapter_files_count"] = len(all_chapters)
     md_rendered = render_context_markdown(packet)
     packet["telemetry"]["rendered_chars"] = len(md_rendered)
     packet["telemetry"]["budget_exceeded"] = len(md_rendered) > budget_chars
@@ -633,10 +636,14 @@ def build_context(
 
 def render_context_markdown(packet: dict[str, Any]) -> str:
     tel = packet["telemetry"]
+    if packet.get("context_mode") == "conceive" and "chapter_files_count" in packet:
+        meta_line = f"- **模式**：`{packet['memory_mode']}` | `context_mode={packet['context_mode']}` | 已扫描章节：`{packet['chapter_files_count']}` | 最新章：`{packet['latest_detected_chapter']}`"
+    else:
+        meta_line = f"- **模式**：`{packet['memory_mode']}` | `context_mode={packet.get('context_mode', 'write')}`（write 模式已隐藏最新章号与章节总数）"
     lines: list[str] = [
         f"# 上下文采集包：{packet['target_range']}",
         "",
-        f"- **模式**：`{packet['memory_mode']}` | 已扫描章节：`{packet['chapter_files_count']}` | 最新章：`{packet['latest_detected_chapter']}`",
+        meta_line,
         f"- **计量**：扫描 `{tel['scanned_files']}` 文件 / 读取 `{tel['bytes_read']}` 字节 / 耗时 `{tel['elapsed_ms']}ms` / 已过滤未来事实 `{tel['redacted_future_lines']}` 行",
         "",
         "## 1. 上章断章锚点",
@@ -716,20 +723,33 @@ def write_context_output(
     project_root: Path,
     content: str,
     *,
+    permissions: PermissionSet | None = None,
     allow_canon_write: bool = False,
+    force: bool = False,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Write context output strictly inside project_root/drafts/ by default.
 
-    Writing outside drafts/ (e.g. Canon dirs) requires explicit allow_canon_write=True.
+    Protects drafts/.state/, existing drafts/reports/packets (without force=True),
+    and Canon directories (requires project:memory:write + allow_canon_write=True).
     """
+    perms = permissions or PermissionSet.default()
     base_root = project_root.resolve()
     drafts_dir = ensure_within_base(base_root / "drafts", base_root, reject_symlinks=True)
     raw = Path(out_arg)
     target = raw if raw.is_absolute() else (base_root / raw)
+    assert_not_state_dir(target, base_root)
+
     if allow_canon_write:
+        perms.require("project:memory:write", "writing context outside drafts/ requires project:memory:write")
         safe_target = ensure_within_base(target, base_root, reject_symlinks=True)
+        if safe_target.exists() and not force:
+            raise FileExistsError(f"refusing to overwrite existing file without --force: {safe_target.name}")
         return atomic_write_text(safe_target, content, base_dir=base_root, backup=True, dry_run=dry_run)
-    # Default: must stay inside project_root/drafts/!
+
+    perms.require("draft:write", "writing context output inside drafts/ requires draft:write")
     safe_target = ensure_within_base(target, drafts_dir, reject_symlinks=True)
+    assert_not_state_dir(safe_target, base_root)
+    if safe_target.exists() and not force:
+        raise FileExistsError(f"refusing to overwrite existing draft/report/packet file without --force: {safe_target.name}")
     return atomic_write_text(safe_target, content, base_dir=drafts_dir, backup=True, dry_run=dry_run)

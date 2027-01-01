@@ -1,7 +1,7 @@
-"""Configuration single source of truth, local cache path (outside Skill dir), and privacy helpers.
+"""Configuration single source of truth, full schema validation, local cache path, and privacy helpers.
 
-v0.2.1 policy: config/defaults.json is the ONLY source of default values.
-Missing, unreadable, corrupt, or schema-incomplete config MUST hard-fail — NEVER fall back silently.
+v0.2.2 policy: config/defaults.json is validated strictly against schemas/defaults-config.schema.json
+on load (NEVER at import time!). Corrupt/incomplete config MUST hard-fail with ConfigError.
 """
 
 from __future__ import annotations
@@ -23,23 +23,44 @@ TEMPLATES_DIR = SKILL_DIR / "templates"
 DEFAULT_CONFIG_PATH = CONFIG_DIR / "defaults.json"
 POLLUTION_BLOCKLIST_PATH = CONFIG_DIR / "example_pollution_blocklist.json"
 
-REQUIRED_CONFIG_KEYS: tuple[str, ...] = (
-    "schema_version",
-    "platforms",
-    "context_budgets_chars",
-    "entity_budget",
-    "metaphor_policy",
-    "repair_policy",
-    "chapter_validation",
-    "permissions_default_allow",
-    "permissions_default_deny",
-)
-
 REQUIRED_PLATFORMS: tuple[str, ...] = ("tomato", "qidian", "jjwxc")
 
 
 class ConfigError(ValueError):
-    """Raised when config/defaults.json or blocklist config is corrupt or incomplete."""
+    """Raised when config/defaults.json or blocklist config is corrupt or fails schema validation."""
+
+
+def _validate_defaults_object(loaded: dict[str, Any], name: str) -> None:
+    """Validate defaults config strictly against schemas/defaults-config.schema.json."""
+    schema_path = SCHEMAS_DIR / "defaults-config.schema.json"
+    schema = json.loads(read_text_strict(schema_path))
+    if not isinstance(schema, dict):
+        raise ConfigError("defaults-config.schema.json root must be an object")
+    # Inline check without $ref dependency (zero-dependency validator handles core properties cleanly).
+    from .schema_validator import validate_instance
+    schema_flat = dict(schema)
+    if "platforms" in schema_flat.get("properties", {}):
+        plat_prop = dict(schema_flat["properties"]["platforms"])
+        plat_item = {
+            "type": "object",
+            "required": ["target_pure_words", "target_platform_chars", "draft_headroom_ratio", "tolerance_ratio", "wall_of_text_limit"],
+            "properties": {
+                "target_pure_words": {"type": "integer", "minimum": 100},
+                "target_platform_chars": {"type": "integer", "minimum": 100},
+                "draft_headroom_ratio": {"type": "number", "minimum": 0, "maximum": 0.5},
+                "tolerance_ratio": {"type": "number", "minimum": 0, "maximum": 0.5},
+                "wall_of_text_limit": {"type": "integer", "minimum": 0},
+            },
+            "additionalProperties": False,
+        }
+        plat_prop["properties"] = {p: plat_item for p in REQUIRED_PLATFORMS}
+        plat_prop["additionalProperties"] = plat_item
+        props = dict(schema_flat["properties"])
+        props["platforms"] = plat_prop
+        schema_flat["properties"] = props
+    errs = validate_instance(loaded, schema_flat, name)
+    if errs:
+        raise ConfigError(f"config schema validation failed: {'; '.join(errs[:6])}")
 
 
 def load_defaults(config_path: Path | None = None) -> dict[str, Any]:
@@ -52,12 +73,7 @@ def load_defaults(config_path: Path | None = None) -> dict[str, Any]:
         raise ConfigError(f"corrupt JSON in config file {target.name}: {exc}") from exc
     if not isinstance(loaded, dict):
         raise ConfigError(f"config root must be a JSON object: {target.name}")
-    missing = [k for k in REQUIRED_CONFIG_KEYS if k not in loaded]
-    if missing:
-        raise ConfigError(f"config {target.name} missing required key(s): {', '.join(missing)}")
-    platforms = loaded.get("platforms")
-    if not isinstance(platforms, dict) or not all(p in platforms for p in REQUIRED_PLATFORMS):
-        raise ConfigError(f"config {target.name} must define platforms: {', '.join(REQUIRED_PLATFORMS)}")
+    _validate_defaults_object(loaded, target.name)
     return loaded
 
 

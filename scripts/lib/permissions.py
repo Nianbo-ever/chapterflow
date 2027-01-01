@@ -1,4 +1,8 @@
-"""Independent permission scope enforcement for ChapterFlow v0.2."""
+"""Independent permission scope enforcement for ChapterFlow v0.2.2.
+
+Zero import-time config reads: defaults are loaded strictly on demand so corrupt
+config/defaults.json always produces clean JSON errors inside CLI handlers.
+"""
 
 from __future__ import annotations
 
@@ -28,9 +32,13 @@ def default_denied_scopes() -> frozenset[str]:
     return frozenset(load_defaults()["permissions_default_deny"])
 
 
-# Compatibility constants loaded strictly from config/defaults.json (single source of truth).
-DEFAULT_ALLOWED_SCOPES: frozenset[str] = default_allowed_scopes()
-DEFAULT_DENIED_SCOPES: frozenset[str] = default_denied_scopes()
+def __getattr__(name: str):
+    # Lazy PEP 562 compatibility exports — NEVER executes at import time!
+    if name == "DEFAULT_ALLOWED_SCOPES":
+        return default_allowed_scopes()
+    if name == "DEFAULT_DENIED_SCOPES":
+        return default_denied_scopes()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class ScopeDeniedError(PermissionError):
@@ -46,7 +54,7 @@ class ScopeDeniedError(PermissionError):
 
 @dataclass
 class PermissionSet:
-    granted: set[str] = field(default_factory=lambda: set(DEFAULT_ALLOWED_SCOPES))
+    granted: set[str] = field(default_factory=lambda: set(default_allowed_scopes()))
 
     def __post_init__(self) -> None:
         unknown = [s for s in self.granted if s not in ALL_SCOPES]
@@ -55,11 +63,11 @@ class PermissionSet:
 
     @classmethod
     def default(cls) -> "PermissionSet":
-        return cls(granted=set(DEFAULT_ALLOWED_SCOPES))
+        return cls(granted=set(default_allowed_scopes()))
 
     @classmethod
     def from_grants(cls, extra_scopes: Iterable[str], *, include_defaults: bool = True) -> "PermissionSet":
-        base = set(DEFAULT_ALLOWED_SCOPES) if include_defaults else set()
+        base = set(default_allowed_scopes()) if include_defaults else set()
         for scope in extra_scopes:
             s = scope.strip()
             if not s:
@@ -70,6 +78,10 @@ class PermissionSet:
                 raise ScopeDeniedError("external:publish", "automated publishing is prohibited")
             base.add(s)
         return cls(granted=base)
+
+    @classmethod
+    def read_only(cls) -> "PermissionSet":
+        return cls(granted={"context:chat", "context:project:read"})
 
     def has(self, scope: str) -> bool:
         return scope in self.granted

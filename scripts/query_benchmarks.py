@@ -11,7 +11,6 @@ Reconciles exact dataset counts dynamically from data/metrics_52_novels.json
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import statistics
@@ -34,7 +33,7 @@ from lib.metrics import (  # noqa: E402
     extract_paragraphs,
     strip_non_prose,
 )
-from lib.reporting import emit_error, map_exception_to_exit_code  # noqa: E402
+from lib.reporting import JsonFriendlyParser, emit_error, map_exception_to_exit_code  # noqa: E402
 
 DEFAULT_DATA = DATA_DIR / "metrics_52_novels.json"
 DEFAULT_ASSETS = DATA_DIR / "mechanism_assets.json"
@@ -158,10 +157,11 @@ def measure_draft(draft_path: Path) -> dict:
 
 def main() -> int:
     configure_utf8_io()
-    parser = argparse.ArgumentParser(description="ChapterFlow v0.2 动态复算基准与机制切片查询")
+    as_json = "--json" in sys.argv
+    parser = JsonFriendlyParser(description="ChapterFlow v0.2.2 动态复算基准与机制切片查询")
     parser.add_argument("--data", default=str(DEFAULT_DATA))
     parser.add_argument("--assets", action="store_true")
-    parser.add_argument("--legacy-assets", action="store_true", help="显式读取旧版 author_assets.json")
+    parser.add_argument("--legacy-assets", action="store_true", help="显式读取已归档/弃用的旧版 author_assets.json")
     parser.add_argument("--category", default=None)
     parser.add_argument("--tag", default=None)
     parser.add_argument("--scene", default=None)
@@ -173,11 +173,17 @@ def main() -> int:
     parser.add_argument("--limit", type=int, default=6)
     parser.add_argument("--strict", action="store_true")
     parser.add_argument("--json", action="store_true")
-    args = parser.parse_args()
 
     try:
+        args = parser.parse_args()
+        as_json = args.json
         if args.assets or args.category or args.tag or args.scene:
             assets_file = LEGACY_ASSETS if args.legacy_assets else DEFAULT_ASSETS
+            if args.legacy_assets and not assets_file.is_file():
+                raise ValueError(
+                    "legacy data/author_assets.json has been archived out of the loadable Skill package "
+                    "(to local backup legacy-v01-examples-20270101); use default desensitized mechanism_assets.json"
+                )
             items = json.loads(read_text_strict(assets_file))
             cat_set = {CATEGORY_ALIASES[x.strip().lower()] for x in (args.category or "").split(",") if x.strip() and x.strip().lower() in CATEGORY_ALIASES}
             tag_kws = [t.strip().lower() for t in (args.tag or "").split(",") if t.strip()]
@@ -273,7 +279,7 @@ def main() -> int:
         return exit_codes.OK
     except Exception as exc:
         code, msg = map_exception_to_exit_code(exc)
-        return emit_error(code, msg, as_json=args.json)
+        return emit_error(code, msg, as_json=as_json)
 
 
 if __name__ == "__main__":

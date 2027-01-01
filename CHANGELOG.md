@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.2.2] - 2027-01-01
+### Added
+- **跨文件输入校验与严格交集预算合并**（`scripts/lib/consistency.py`）：统一 `check` 对 `causal_graph`、`entity_registry`、`brief`、`writer_packet` 执行完整 JSON Schema 校验、`packet_hash` 强制校验、章节号/`causal_graph_ref`/`registered_entities`/`scene_contracts`/`causal_edges` 跨文件对账，以及 Brief/Packet 约束严格交集（CLI `--metaphor-budget` 只能收紧不得放宽）。
+- **配置文件完整 Schema 校验**（`schemas/defaults-config.schema.json`）：移除 `permissions.py` 导入期读取 `config/defaults.json` 的副作用，配置损坏仍稳定输出 JSON 错误。
+- **共享 `JsonFriendlyParser`**（`scripts/lib/reporting.py`）：统一覆盖 `chapterflow.py`、`check_chapter.py`、`build_context.py`、`promote_chapter.py`、`sync_obsidian.py`、`init_memory.py`、`count_words.py`、`lint_prose.py`、`query_benchmarks.py` 并规范化委托退出码。
+- **独立 Holdout 泛化测试**（`tests/unit/test_holdout.py`）：17 篇逐篇报告 TP/FN/TN/FP 与定位准确率，另含 6 条独立路由用例、实体 `major` 预批准与未知 `status` 检验、裸“像”白名单与章节/次数限制检验。
+- **`data/README.md`**：记录 `author_assets.json` 归档与 `obsidian_vault_cache.json` 本地忽略状态。
+
+### Changed
+- **诊断缺门禁返回 `PARTIAL=5`**：`--allow-missing-gates` 诊断模式不再返回 `exit 0`，状态（`INCOMPLETE_DIAGNOSTIC`）、退出码（`5`）、JSON `exit_code` 三者一致。
+- **统一 CLI 与单项检查默认 strict**：`chapterflow.py check` 透传 `--chapter` 与 `--metaphor-budget`；`check-entities`、`check-metaphors`、`check-language`、`check-logic`、`lint_prose.py` 默认 `strict=True`（`--no-strict` 明确标注 `diagnostic_non_strict`）。
+- **比喻白名单收紧**：要求完整喻体（禁用裸 `像`/`仿佛` 等）、非空 `reason`、可选 `chapter` 与 `max_uses`（默认 `1`），且须完整包裹比喻跨度；为真实奇幻变身增加负控制。
+- **审批可信闭环**（`scripts/lib/state.py`、`promote_chapter.py`）：章节首次持久化状态强制只能为 `idea`；`approved` 须自 `in_review` 迁移并绑定非空 `review_evidence`、`draft_hash`、`packet_hash`、`approver` 与时间戳；`verify_approved_chapter` 禁止空值绕过并对齐最新审批记录 `approvals[-1]`；`promote` 区分 `first`/`repeat`（重复需 `--force`）。
+- **写入口统一 `PermissionSet` 与防覆盖保护**：`packet`、`propose-memory`、`context`、`state`、`init-project`（含首次创建 `memory/` 须 `--allow-init-memory`）、`check --sync-obsidian` 全部强制校验权限，禁止覆写 `drafts/.state/` 及已有草稿/报告/packet（无 `--force` 拒绝）。
+- **上下文默认 `mode=write` 与未来过滤强化**：`write` 模式隐藏 `latest_detected_chapter` 与 `chapter_files_count`；`chapter_utils.py` 补齐 `ch99`、裸 `99章`、跨目标范围（如目标 5 时 `第3-12章`）、多行未来标题块与结构化章节范围过滤。
+- **实体与路由缺陷修复**：未知 `status` 阻断；`major` 预算计入预批准重要实体；支持复姓/四字名与称号型人物；修复 `顾长夜` 截断、`沈砚刚` 副词吞入、`站在` 误判地点及 `{2,7}` 截断前缀问题；路由拦截番茄食物误触发、“不要读 Obsidian”及分句否定作用域。
+- **黄金任务、盲评与资产定位**：36 黄金任务去模板化为双场景、非空 `causal_edges`、含完整四 Schema 夹具与 `packet_hash`、1/3/5 评分锚点与硬伤扣分/通过线；`run_golden_pipeline.py` 在双版本样本缺失时硬失败并支持输出 A/B 盲评包与人工分汇总；3×10 明确命名为有状态管道模拟；`data/author_assets.json` 移至本地备份并更新 `NOTICE.md`。
+- **示例与 Schema 对齐**：`examples/synthetic-demo/ch01_brief.json` 的 `schema_version` 修正为 `2.0.0`（匹配 Schema `const: "2.0.0"`）；`writer-packet.schema.json` 收紧为 `const: "2.1.0"`。
+
 ## [0.2.1] - 2027-01-01
 ### Added
 - **正文↔因果图对账**（`scripts/lib/reconcile.py`，`1b_reconcile` 阶段）：核对场景参与者、关键事件顺序（仅用非前序共享词做倒置检查，全锚点做存在检查）、知识盲区泄露候选、章节终局资源结算、未登记实体交叉提示以及未声明关键道具/规则候选；不可确定性裁决项输出为 `candidates_for_logic_auditor`（`REVIEW_REQUIRED`），绝不伪装为 `PASS`。

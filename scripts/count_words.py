@@ -7,7 +7,6 @@ Exit codes:
 
 from __future__ import annotations
 
-import argparse
 import json
 import sys
 from pathlib import Path
@@ -27,7 +26,7 @@ from lib.metrics import (  # noqa: E402
     extract_paragraphs,
     strip_non_prose,
 )
-from lib.reporting import emit_error, map_exception_to_exit_code  # noqa: E402
+from lib.reporting import JsonFriendlyParser, emit_error, map_exception_to_exit_code  # noqa: E402
 
 # Re-exported for backwards compatibility with callers importing count_words.
 __all__ = [
@@ -113,7 +112,8 @@ def min_w_s(val: int | None) -> str:
 
 def main() -> int:
     configure_utf8_io()
-    parser = argparse.ArgumentParser(description="ChapterFlow v0.2 正文字数统计与门禁")
+    as_json = "--json" in sys.argv
+    parser = JsonFriendlyParser(description="ChapterFlow v0.2.2 正文字数统计与门禁")
     parser.add_argument("file")
     parser.add_argument("--target", type=int, default=2000)
     parser.add_argument("--min", dest="min_words", type=int, default=None)
@@ -121,7 +121,11 @@ def main() -> int:
     parser.add_argument("--include-punctuation", action="store_true")
     parser.add_argument("--draft-mode", action="store_true", help="初稿模式：允许比目标多 15%，先保逻辑与句子完整")
     parser.add_argument("--json", action="store_true")
-    args = parser.parse_args()
+    try:
+        args = parser.parse_args()
+    except Exception as exc:
+        code, msg = map_exception_to_exit_code(exc)
+        return emit_error(code, msg, as_json=as_json)
 
     result, exit_code = evaluate(
         Path(args.file),

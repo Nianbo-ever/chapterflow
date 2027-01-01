@@ -1,22 +1,20 @@
 #!/usr/bin/env python3
-"""ChapterFlow v0.2.1 ordered strict chapter gate runner.
+"""ChapterFlow v0.2.2 ordered strict chapter gate runner.
 
-Key P0/P1 upgrades:
+Key P0 upgrades:
 - Default is STRICT (`--no-strict` disables strictness on REVIEW_REQUIRED items only).
-- Missing `--causal-graph`, `--registry`, or `--brief` (or `--packet`) FAILS loudly with explicit
-  `missing_gates` list — NEVER silently skips logic stage and returns PASS!
-- `--allow-missing-gates` enables diagnostic-only inspection, clearly marking `status: INCOMPLETE_DIAGNOSTIC`
-  and listing `incomplete_gates` (never `PASS`).
-- Runs `reconcile_prose_with_graph` (prose ↔ causal graph reconciliation) emitting structured
-  `candidates_for_logic_auditor`.
-- Wires `--brief` / `--packet` entity budgets (`approved_new_names`, `max_total`, `max_major`)
-  and metaphor budgets (`max_explicit`, `forbidden_domains`, `whitelist` with reasons).
-- Emits stable JSON errors on invalid CLI arguments or broken JSON/config files.
+- Validates ALL provided inputs (`causal_graph`, `entity_registry`, `brief`, `writer_packet`)
+  against their JSON Schemas AND cross-file invariants (chapter numbers, causal_graph_ref,
+  packet entities/scenes/edges, packet_hash). Empty objects, missing fields, unknown status,
+  and schema_version drift FAIL loudly!
+- Merges Brief and Packet entity/metaphor budgets by STRICT INTERSECTION (CLI --metaphor-budget
+  can only tighten, NEVER relax Brief/Packet budgets).
+- `--allow-missing-gates` returns PARTIAL (exit 5), NEVER exit 0 — status, exit_code, and JSON agree.
+- Enforces PermissionSet on `--sync-obsidian`.
 """
 
 from __future__ import annotations
 
-import argparse
 import json
 import subprocess
 import sys
@@ -31,18 +29,15 @@ if str(SCRIPTS_DIR) not in sys.path:
 from lib import exit_codes  # noqa: E402
 from lib.atomic_io import reject_symlink_path  # noqa: E402
 from lib.config import load_defaults  # noqa: E402
+from lib.consistency import merge_entity_budgets, merge_metaphor_budgets, validate_gate_inputs  # noqa: E402
 from lib.encoding import configure_utf8_io, read_text_strict  # noqa: E402
 from lib.entities import audit_entities, format_entity_report, load_registry  # noqa: E402
 from lib.language_integrity import audit_language_integrity, format_language_report  # noqa: E402
 from lib.logic_check import check_causal_graph, format_logic_report  # noqa: E402
 from lib.metaphors import audit_metaphors, format_metaphor_report  # noqa: E402
+from lib.permissions import PermissionSet  # noqa: E402
 from lib.reconcile import format_reconcile_report, reconcile_prose_with_graph  # noqa: E402
-from lib.reporting import emit_error, map_exception_to_exit_code  # noqa: E402
-
-
-class JsonFriendlyParser(argparse.ArgumentParser):
-    def error(self, message: str) -> None:
-        raise ValueError(message)
+from lib.reporting import JsonFriendlyParser, emit_error, map_exception_to_exit_code  # noqa: E402
 
 
 def _run_subprocess(cmd: list[str]) -> tuple[int, str, str]:
@@ -66,7 +61,7 @@ def main() -> int:
     configure_utf8_io()
     t0 = time.perf_counter()
     as_json = "--json" in sys.argv
-    parser = JsonFriendlyParser(description="ChapterFlow v0.2.1 默认严格有序综合质检门禁")
+    parser = JsonFriendlyParser(description="ChapterFlow v0.2.2 默认严格有序综合质检门禁")
     parser.add_argument("file")
     parser.add_argument("--platform", choices=["tomato", "qidian", "jjwxc"], default="tomato")
     parser.add_argument("--target", type=int, default=None)
@@ -78,14 +73,14 @@ def main() -> int:
     parser.add_argument("--project", default=None)
     parser.add_argument("--registry", default=None)
     parser.add_argument("--causal-graph", default=None)
-    parser.add_argument("--brief", default=None, help="章节 Brief JSON（传入预批准新实体与比喻预算）")
-    parser.add_argument("--packet", default=None, help="Writer Packet JSON（可选替代/补充 brief）")
+    parser.add_argument("--brief", default=None)
+    parser.add_argument("--packet", default=None)
     parser.add_argument("--chapter", type=int, default=None)
     parser.add_argument("--metaphor-budget", type=int, default=None)
     parser.add_argument("--no-memory", action="store_true")
-    parser.add_argument("--strict", action="store_true", default=True, help="默认已开启 strict")
-    parser.add_argument("--no-strict", action="store_true", help="显式关闭 strict（仅诊断使用）")
-    parser.add_argument("--allow-missing-gates", action="store_true", help="仅诊断用：允许缺少因果图/registry/brief 时继续，但输出 INCOMPLETE_DIAGNOSTIC")
+    parser.add_argument("--strict", action="store_true", default=True)
+    parser.add_argument("--no-strict", action="store_true")
+    parser.add_argument("--allow-missing-gates", action="store_true")
     parser.add_argument("--sync-obsidian", action="store_true")
     parser.add_argument("--allow-obsidian-write", action="store_true")
     parser.add_argument("--book", default=None)
@@ -101,7 +96,6 @@ def main() -> int:
         reject_symlink_path(target_file)
         prose_text = read_text_strict(target_file)
 
-        # Auto-check project default registry only if explicitly under --project.
         reg_path: Path | None = Path(args.registry) if args.registry else None
         if reg_path is None and args.project:
             cand = Path(args.project) / "memory" / "entity_registry.json"
@@ -111,7 +105,6 @@ def main() -> int:
         brief_path: Path | None = Path(args.brief) if args.brief else None
         packet_path: Path | None = Path(args.packet) if args.packet else None
 
-        # P0.1: Enforce required gates unless --allow-missing-gates is explicitly passed!
         missing_gates: list[str] = []
         if cg_path is None:
             missing_gates.append("causal_graph (--causal-graph)")
@@ -127,7 +120,7 @@ def main() -> int:
                 "reason": "missing required gate inputs (strict default prohibits silently skipping logic/entity/brief gates)",
                 "missing_gates": missing_gates,
                 "incomplete_gates": missing_gates,
-                "hint": "提供缺失的 --causal-graph / --registry / --brief（或诊断用 --allow-missing-gates）。",
+                "hint": "提供缺失的 --causal-graph / --registry / --brief（或诊断用 --allow-missing-gates，返回 PARTIAL=5）。",
             }
             if as_json:
                 print(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -135,48 +128,94 @@ def main() -> int:
                 print(f"[FAIL] 缺少必需门禁输入: {', '.join(missing_gates)}", file=sys.stderr)
             return exit_codes.CHECK_FAILED
 
-        # Load brief / packet budgets cleanly.
-        brief_data = _load_json_object(brief_path, "brief") if brief_path else {}
-        packet_data = _load_json_object(packet_path, "writer_packet") if packet_path else {}
-        ent_budget_cfg = brief_data.get("allowed_new_entities") or packet_data.get("new_entity_budget") or {}
-        approved_new_names = list(ent_budget_cfg.get("approved_names") or [])
-        max_new_total = int(ent_budget_cfg.get("max_total", cfg["entity_budget"]["max_new_named_per_chapter"]))
-        max_new_major = int(ent_budget_cfg.get("max_major", cfg["entity_budget"]["max_new_major_per_chapter"]))
+        # Load & strictly validate ALL supplied JSON inputs against schemas + cross-file consistency!
+        graph_data = _load_json_object(cg_path, "causal_graph") if cg_path else None
+        reg_data = load_registry(reg_path) if reg_path else None
+        brief_data = _load_json_object(brief_path, "brief") if brief_path else None
+        packet_data = _load_json_object(packet_path, "writer_packet") if packet_path else None
 
-        mb_cfg = brief_data.get("metaphor_budget") or packet_data.get("metaphor_budget") or {}
+        input_errors = validate_gate_inputs(
+            prose_text=prose_text,
+            cli_chapter=args.chapter,
+            cg_path=cg_path,
+            graph_data=graph_data,
+            reg_data=reg_data,
+            brief_data=brief_data,
+            packet_data=packet_data,
+        )
+        if input_errors:
+            payload = {
+                "status": "FAIL",
+                "exit_code": exit_codes.CHECK_FAILED,
+                "reason": "input schema or cross-file consistency validation failed",
+                "input_errors": input_errors,
+                "incomplete_gates": missing_gates,
+            }
+            if as_json:
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
+            else:
+                print("[FAIL] 输入 Schema / 跨文件一致性校验失败:", file=sys.stderr)
+                for e in input_errors:
+                    print(f"  - {e}", file=sys.stderr)
+            return exit_codes.CHECK_FAILED
+
+        # Strict intersection merge of Brief and Packet constraints (CLI can only tighten, NEVER relax!).
+        ent_budget = merge_entity_budgets(
+            brief_data,
+            packet_data,
+            int(cfg["entity_budget"]["max_new_named_per_chapter"]),
+            int(cfg["entity_budget"]["max_new_major_per_chapter"]),
+        )
+        approved_new_names = ent_budget["approved_names"]
+        max_new_total = ent_budget["max_total"]
+        max_new_major = ent_budget["max_major"]
+
         mp = cfg["metaphor_policy"]
-        met_max_explicit = args.metaphor_budget if args.metaphor_budget is not None else int(mb_cfg.get("max_explicit", mp["max_explicit_per_2000_words"]))
-        met_forbidden_domains = list(mb_cfg.get("forbidden_domains") or [])
-        met_whitelist = list(mb_cfg.get("whitelist") or [])
+        met_budget = merge_metaphor_budgets(
+            brief_data,
+            packet_data,
+            int(mp["max_explicit_per_2000_words"]),
+            cli_override=args.metaphor_budget,
+        )
+        resolved_chapter = (
+            args.chapter
+            if args.chapter is not None
+            else (
+                (brief_data or {}).get("chapter_number")
+                or (graph_data or {}).get("chapter_number")
+                or (packet_data or {}).get("chapter_number")
+            )
+        )
+
+        # Pre-check Obsidian sync permission via PermissionSet BEFORE executing stages.
+        sync_perms = PermissionSet.from_grants(["obsidian:write"] if args.allow_obsidian_write else [])
+        if args.sync_obsidian:
+            sync_perms.require("obsidian:write", "--sync-obsidian requires --allow-obsidian-write")
 
         p_cfg = cfg["platforms"][args.platform]
         target_words = args.target if args.target is not None else (
             p_cfg["target_platform_chars"] if args.include_punctuation else p_cfg["target_pure_words"]
         )
         py = sys.executable
-
         stages: list[dict[str, Any]] = []
         any_failed = False
 
-        # 1a. Logic gate (causal graph structure & 15 rules).
-        graph_data: dict[str, Any] | None = None
+        # 1a. Logic gate.
         logic_res = None
-        if cg_path is not None:
-            graph_data = _load_json_object(cg_path, "causal_graph")
-            logic_res = check_causal_graph(graph_data, target_chapter=args.chapter)
+        if graph_data is not None:
+            logic_res = check_causal_graph(graph_data, target_chapter=resolved_chapter)
             logic_failed = logic_res["blocking_count"] > 0 or (strict and logic_res["review_required_count"] > 0)
             stages.append({"stage": "1_logic", "status": logic_res["status"], "failed": logic_failed, "report": logic_res})
             any_failed = any_failed or logic_failed
         else:
             stages.append({"stage": "1_logic", "status": "SKIPPED_DIAGNOSTIC", "failed": False})
 
-        # 2. Entity governance (respecting status + brief approved names + budgets).
-        reg_data = None
+        # 2. Entity governance.
         reg_names: set[str] = set()
-        if reg_path is not None:
-            reg_data = load_registry(reg_path)
+        ent_res = None
+        if reg_data is not None:
             for ent in reg_data.get("entities", []):
-                if ent.get("status", "approved") == "approved" and ent.get("canonical_name"):
+                if ent.get("status") == "approved" and ent.get("canonical_name"):
                     reg_names.add(str(ent["canonical_name"]))
             reg_names.update(approved_new_names)
             ent_res = audit_entities(
@@ -191,10 +230,9 @@ def main() -> int:
             stages.append({"stage": "2_entities", "status": ent_res["status"], "failed": ent_failed, "report": ent_res})
             any_failed = any_failed or ent_failed
         else:
-            ent_res = None
             stages.append({"stage": "2_entities", "status": "SKIPPED_DIAGNOSTIC", "failed": False})
 
-        # 1b. Prose ↔ Causal Graph reconciliation (P0.2).
+        # 1b. Prose ↔ Causal Graph reconciliation.
         reconcile_res = None
         if graph_data is not None:
             unreg_names = [c["name"] for c in (ent_res or {}).get("unregistered_candidates", []) if c["confidence"] >= 0.72]
@@ -216,17 +254,18 @@ def main() -> int:
         stages.append({"stage": "3_language", "status": lang_res["status"], "failed": lang_failed, "report": lang_res})
         any_failed = any_failed or lang_failed
 
-        # 4. Metaphor budget wired to packet/brief.
+        # 4. Metaphor budget (strict intersection + chapter-scoped whitelist).
         meta_res = audit_metaphors(
             prose_text,
-            max_per_2000_words=met_max_explicit,
+            chapter_number=resolved_chapter,
+            max_per_2000_words=met_budget["max_explicit"],
             max_per_1000_words=float(mp["max_per_1000_words"]),
             short_chapter_word_threshold=int(mp["short_chapter_word_threshold"]),
             short_chapter_max_explicit=int(mp["short_chapter_max_explicit"]),
             forbid_adjacent_paragraphs=bool(mp["forbid_adjacent_paragraphs"]),
             max_per_paragraph=int(mp["max_per_paragraph"]),
-            forbidden_domains=met_forbidden_domains,
-            whitelist=met_whitelist,
+            forbidden_domains=met_budget["forbidden_domains"],
+            whitelist=met_budget["whitelist"],
         )
         meta_failed = strict and meta_res["warnings_count"] > 0
         stages.append({"stage": "4_metaphors", "status": meta_res["status"], "failed": meta_failed, "report": meta_res})
@@ -257,7 +296,7 @@ def main() -> int:
         stages.append({"stage": "6_benchmark", "exit_code": rc_bench, "failed": bench_failed, "stdout": out_bench[:1500], "stderr": err_bench[:500]})
         any_failed = any_failed or bench_failed
 
-        # 7. Word count (runs LAST).
+        # 7. Word count (LAST).
         words_cmd = [py, str(SCRIPTS_DIR / "count_words.py"), str(target_file), "--target", str(target_words), "--json"]
         if args.include_punctuation:
             words_cmd.append("--include-punctuation")
@@ -275,11 +314,12 @@ def main() -> int:
 
         sync_info = None
         if any_failed:
-            overall_status = "NEEDS_FIX"
+            overall_status = "NEEDS_FIX_INCOMPLETE" if missing_gates else "NEEDS_FIX"
             overall_code = exit_codes.CHECK_FAILED
         elif missing_gates:
+            # P0.3: diagnostic missing gates MUST return PARTIAL (exit 5), NEVER exit 0!
             overall_status = "INCOMPLETE_DIAGNOSTIC"
-            overall_code = exit_codes.OK
+            overall_code = exit_codes.PARTIAL
         else:
             overall_status = "PASS"
             overall_code = exit_codes.OK
@@ -305,9 +345,13 @@ def main() -> int:
         payload = {
             "status": overall_status,
             "strict": strict,
+            "chapter_number": resolved_chapter,
             "exit_code": overall_code,
+            "exit_name": exit_codes.EXIT_CODE_NAMES.get(overall_code, "ERROR"),
             "elapsed_ms": elapsed_ms,
             "incomplete_gates": missing_gates,
+            "merged_entity_budget": ent_budget,
+            "merged_metaphor_budget": {"max_explicit": met_budget["max_explicit"], "forbidden_domains": met_budget["forbidden_domains"], "whitelist_count": len(met_budget["whitelist"])},
             "gate_order": [s["stage"] for s in stages],
             "stages": stages,
             "sync_obsidian": sync_info,
@@ -315,9 +359,9 @@ def main() -> int:
         if as_json:
             print(json.dumps(payload, ensure_ascii=False, indent=2))
         else:
-            print(f"=== ChapterFlow v0.2.1 门禁 ({elapsed_ms}ms | strict={strict}) ===")
+            print(f"=== ChapterFlow v0.2.2 门禁 ({elapsed_ms}ms | strict={strict} | ch={resolved_chapter}) ===")
             if missing_gates:
-                print(f"[INCOMPLETE] 诊断模式跳过门禁: {', '.join(missing_gates)}")
+                print(f"[INCOMPLETE_DIAGNOSTIC / PARTIAL=5] 跳过门禁: {', '.join(missing_gates)}")
             if logic_res is not None:
                 for ln in format_logic_report(logic_res):
                     print(ln)

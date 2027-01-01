@@ -13,6 +13,8 @@ from typing import Any
 from .atomic_io import MultiFileTransaction, ensure_within_base
 from .chapter_utils import validate_chapter_num
 from .config import flat_pollution_terms, load_defaults
+from .permissions import PermissionSet
+from .state import assert_not_state_dir
 
 FORBIDDEN_KEYS = frozenset({
     "unselected_plans", "alternative_plans", "review_checklist",
@@ -198,12 +200,33 @@ def render_writer_packet_markdown(packet: dict[str, Any]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def write_packet_pair(packet: dict[str, Any], out_dir: Path, base_dir: Path, *, dry_run: bool = False) -> dict[str, Any]:
-    """Transactionally write BOTH JSON and Markdown packet files inside base_dir."""
+def write_packet_pair(
+    packet: dict[str, Any],
+    out_dir: Path,
+    base_dir: Path,
+    *,
+    project_root: Path | None = None,
+    permissions: PermissionSet | None = None,
+    force: bool = False,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Transactionally write BOTH JSON and Markdown packet files inside base_dir.
+
+    Enforces draft:write permission, blocks drafts/.state/, and refuses overwriting
+    existing packet files unless force=True.
+    """
+    perms = permissions or PermissionSet.default()
+    perms.require("draft:write", "writing writer packet requires draft:write")
     safe_dir = ensure_within_base(out_dir, base_dir, reject_symlinks=True)
+    if project_root is not None:
+        assert_not_state_dir(safe_dir, project_root)
     ch_num = packet["chapter_number"]
     j_path = ensure_within_base(safe_dir / f"ch{ch_num:02d}_writer_packet.json", base_dir, reject_symlinks=True)
     m_path = ensure_within_base(safe_dir / f"ch{ch_num:02d}_writer_packet.md", base_dir, reject_symlinks=True)
+    if not force:
+        for p in (j_path, m_path):
+            if p.exists():
+                raise FileExistsError(f"refusing to overwrite existing writer packet without --force: {p.name}")
     tx = MultiFileTransaction(dry_run=dry_run)
     tx.add_text(j_path, json.dumps(packet, ensure_ascii=False, indent=2) + "\n", base_dir=base_dir)
     tx.add_text(m_path, render_writer_packet_markdown(packet), base_dir=base_dir)
