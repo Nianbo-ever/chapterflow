@@ -1,58 +1,47 @@
-# ChapterFlow
+# ChapterFlow v0.2
 
-面向番茄小说多题材（双旗舰精磨：赛博朋克科幻悬疑 + 末世收集开荒种田，覆盖都市脑洞、规则怪谈、强情绪女频与通用快节奏）的一体化商业网文创作与文风蒸馏 Agent Skill。
+**这是什么**：面向**番茄小说商业连载**的本地 Agent Skill，提供四层架构（Router → Orchestrator → Knowledge Packs → Tools）与可验证门禁（因果图逻辑、实体命名治理、语言完整性、比喻预算、纯净度与文风指纹、字数缓冲）。
 
-## 核心能力
+**适合谁**：需要控制长篇连载逻辑连续性、克制乱起名与比喻堆叠、防止句子写残漏字、并按番茄节奏管理章节生产的作者。
 
-- **六种按需路由模式**：规划（`Plan`）、上下文构思（`Conceive`）、出章闭环（`Write-Flow`）、审稿体检（`Review`）、分档精修（`Deslop`）、技法参考（`Craft`）。
-- **题材微包与平台双口径**：内置 6 套题材微包，默认番茄快节奏（`1800–2200` 纯正文），支持切换起点/晋江及含标点口径。
-- **11 位大神作者风味融合**：内置会说话的肘子、三九音域、卖报小郎君、爱潜水的乌贼、狐尾的笔、杀虫队队员、佛前献花、张小花、三风11、江南、柳岸花又明风味包与轻量化资产索引，支持单挂或多作者按场景切片混搭。
-- **实测基准数据与自动化门禁脚本**：内置 56 部样本的统计技法库（`data/metrics_52_novels.json`、`data/author_assets.json`）及字数、去 AI 味、标点、冷却意象、禁用别名校验脚本。
-- **Obsidian 自动读写闭环**：创作前自动识别并复用 Vault 与 WebNovel Assistant 中的钩子、伏笔、设定与人物笔记，过门禁后幂等增量回写至 `ChapterFlow自动资产/`（未开启 Obsidian 时无感降级）。
+**不适合谁**：普通非番茄中文小说从零创作（优先 `chinese-novelist`）；复杂多线 Canon 跨卷总控（优先 `novel-control-station`）；仅做表层润色不改剧情结构（优先 `humanizer-zh`）；期望全自动批量发书或替代人工审美判断的场景。
+
+**3 分钟跑通**：
+```bash
+# 1. 路由解析与结构化任务
+python scripts/chapterflow.py route "帮我按番茄节奏审第3章并做门禁检查" --json
+
+# 2. 用内置合成示例跑全链路门禁
+python scripts/chapterflow.py check examples/synthetic-demo/ch01_draft.md \
+  --causal-graph examples/synthetic-demo/ch01_causal_graph.json \
+  --registry examples/synthetic-demo/entity_registry.json \
+  --draft-mode --json
+
+# 3. 跑安全与质量回归单测
+python tests/unit/test_safety.py -v
+```
+
+**会读写哪些文件**：
+- 默认只读 `<PROJECT_DIR>`，仅原子写入 `<PROJECT_DIR>/drafts/`（生成草稿与提案）；
+- 缓存仅写入系统本地缓存目录（如 `%LOCALAPPDATA%/ChapterFlow/cache`），**不写回 Skill 目录**；
+- Obsidian 读写、`chapters/` 转正与 `memory/` 正式写入**默认全部关闭**，需显式授权 scope；`external:publish` 永不自动允许。
+
+**当前成熟度与限制**：`v0.2.0-rc1`（本地工程改造完成、待作者审查与人工盲评）。确定性门禁已自动化验证；**小说主观可读性与逻辑/文风提升幅度尚待人工盲评包验证**；中文专名提取与语法候选存在误报，最终需由审稿轨道确认。
+
+---
 
 ## 目录结构
+- `SKILL.md`：精简入口（路由、预算、硬边界）
+- `config/`：默认预算、门禁参数与权限策略
+- `references/`：10 份核心工程与质量规范
+- `modes/`：6 个按需执行模式（`plan / conceive / write / review / deslop / craft`）
+- `packs/`：脱敏拆分后的 `genres/`（`planning / writing / review`）、`mechanisms/`、`craft/`
+- `schemas/`：10 份 JSON Schema（Draft 2020-12 子集）
+- `scripts/`：统一 CLI `chapterflow.py`、`scripts/lib/` 模块及兼容旧入口脚本
+- `templates/`：Book Contract、人物卡、章节 Brief、五轨报告等模板
+- `examples/synthetic-demo/`：全合成端到端示例
+- `tests/`：安全、路由（120）、上下文/Packet、四类缺陷、36 黄金任务、3×10 长程模拟、性能测试
 
-```text
-chapterflow/
-├── SKILL.md                 # Skill 入口定义与快速路由
-├── authors/                 # 11 位作者风味档案
-├── craft/                   # 开篇铺垫、钩子节奏、文风对话参考库
-├── data/                    # 实测统计与作者资产索引（运行期缓存已 gitignore）
-├── genres/                  # 6 个题材微包
-├── scripts/                 # 上下文采集、基准查询、字数/文本门禁、记忆初始化与 Obsidian 回写脚本
-├── stages/                  # 构思、规划、执笔、审稿、精修、连载记忆与 Obsidian 协议
-└── templates/               # 卷构思、章简报、审稿报告与记忆台账模板
-```
-
-## 安装与使用
-
-将本仓库克隆或复制到 Agent 的 skills 目录，例如：
-
-```bash
-git clone https://github.com/Nianbo-ever/chapterflow.git ~/.agents/skills/chapterflow
-```
-
-在支持 `SKILL.md` 的 Agent 中按需触发即可（例如：“开新书 / 出第 X 章细纲 / 联系上下文构思并写下一章 / 体检草稿节奏 / 按多位作者风味融合创作”）。
-
-### 常用脚本
-
-```bash
-# 上下文诊断与 Obsidian 素材采集
-python scripts/build_context.py <PROJECT_DIR>
-
-# 跨作者按标签/场景抽取梗与钩子切片
-python scripts/query_benchmarks.py --assets --tag 吐槽,反转 --category hook,gag --limit 5
-
-# 章节统一门禁（支持 --author 多作者逗号串联、--include-punctuation、--sync-obsidian）
-python scripts/check_chapter.py <PROJECT_DIR>/drafts/<章标识>.md --platform tomato --group 赛博科幻专线
-
-# 幂等回写章节资产至 Obsidian 专属目录 ChapterFlow自动资产/
-python scripts/sync_obsidian.py <PROJECT_DIR> drafts/<章标识>.md
-```
-
-> 详细规则、路径约定与安全红线见 [SKILL.md](SKILL.md)。
-
-## 运行期说明
-
-- `data/obsidian_vault_cache.json` 为本机自动生成的 Vault 路径缓存，已在 `.gitignore` 中排除。
-- 作品文件（`drafts/`、`memory/`、`chapters/`、`outline/` 等）均位于用户作品目录 `<PROJECT_DIR>`，不会混入本 Skill 仓库。
+## 更多文档
+- [DATA.md](DATA.md) · [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [NOTICE.md](NOTICE.md)
+- [docs/upgrade-and-rollback.md](docs/upgrade-and-rollback.md) · [docs/license-options.md](docs/license-options.md)

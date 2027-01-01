@@ -1,0 +1,94 @@
+{
+  "schema_version": "2.0.0",
+  "chapter_number": 1,
+  "chapter_function": "线索",
+  "platform": "tomato",
+  "target_words": 400,
+  "draft_headroom_words": 460,
+  "count_mode": "pure_words",
+  "scene_contracts": [
+    {
+      "scene_id": "s1_check",
+      "time": "22:00",
+      "location": "七号水站",
+      "goal": "核对账单",
+      "obstacle": "值班员催签",
+      "choice": "先留纸质证据",
+      "cost": "扣1张水票",
+      "state_change": "水票5->4，获得底单复印件",
+      "end_hook": "复印机吐出的底单背面多了一枚湿手印。"
+    }
+  ],
+  "causal_edges": [],
+  "characters": [
+    {
+      "name": "宋明远",
+      "desire": "查清异常记录",
+      "misjudgment": "起初以为表打滑",
+      "does_not_know": [
+        "冒用者身份"
+      ],
+      "voice": "克制短句、重证据"
+    },
+    {
+      "name": "值班员",
+      "desire": "准点归档",
+      "misjudgment": "以为宋明远会妥协",
+      "does_not_know": [
+        "底单未丢"
+      ],
+      "voice": "公事公办"
+    }
+  ],
+  "world_state": {
+    "time": "22:00",
+    "location": "七号水站",
+    "resources": {
+      "水票": 5
+    },
+    "props": [
+      "纸质底单",
+      "旧机械表"
+    ],
+    "injuries": "无",
+    "promises": []
+  },
+  "registered_entities": [
+    "宋明远",
+    "七号水站",
+    "水票"
+  ],
+  "new_entity_budget": {
+    "max_total": 0,
+    "max_major": 0,
+    "approved_names": []
+  },
+  "metaphor_budget": {
+    "max_explicit": 1,
+    "forbidden_domains": [
+      "abyss",
+      "fire_weather"
+    ]
+  },
+  "language_integrity_rules": [
+    "段落可短但句子必须主谓宾完整",
+    "不得省略关键因果连接词",
+    "配对所有中文引号与括号"
+  ],
+  "source_refs": [
+    {
+      "id": "demo_bc",
+      "chapter_range": [
+        1,
+        1
+      ],
+      "hash": "demo0001"
+    }
+  ],
+  "write_permissions": [
+    "draft:write"
+  ],
+  "isolation_note": "If host supports isolated subagents, pass ONLY this packet + modes/write.md. Otherwise treat as soft isolation.",
+  "packet_hash": "bb7cd82f10059093",
+  "rendered_markdown_chars": 967
+}

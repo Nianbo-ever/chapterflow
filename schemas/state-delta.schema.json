@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "State Delta Proposal",
+  "type": "object",
+  "required": [
+    "schema_version", "chapter_number", "proposal_status",
+    "events", "character_states", "resource_deltas",
+    "new_entity_proposals", "foreshadowing_updates",
+    "promises_and_hooks", "imagery_repeat_hints", "next_chapter_entry"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "2.0.0" },
+    "chapter_number": { "type": "integer", "minimum": 1, "maximum": 20000 },
+    "proposal_status": { "type": "string", "enum": ["proposed", "approved", "rejected"] },
+    "events": { "type": "array", "items": { "type": "string" } },
+    "character_states": { "type": "array", "items": { "type": "object" } },
+    "resource_deltas": { "type": "object" },
+    "new_entity_proposals": { "type": "array", "items": { "type": "object" } },
+    "foreshadowing_updates": { "type": "array", "items": { "type": "object" } },
+    "promises_and_hooks": { "type": "array", "items": { "type": "object" } },
+    "imagery_repeat_hints": { "type": "array", "items": { "type": "string" } },
+    "next_chapter_entry": { "type": "string", "minLength": 1 }
+  },
+  "additionalProperties": false
+}

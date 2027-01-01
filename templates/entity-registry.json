@@ -1,0 +1,28 @@
+{
+  "schema_version": "2.0.0",
+  "book_title": "待填书名",
+  "naming_style": {
+    "era": "",
+    "region": "",
+    "class_rules": "",
+    "allowed_semantic_fields": [],
+    "forbidden_patterns": ["生僻字堆叠", "无意义英文", "功能说明伪装专名"]
+  },
+  "example_pollution_blocklist": [],
+  "entities": [
+    {
+      "entity_id": "char_001",
+      "type": "character",
+      "canonical_name": "主角正式名",
+      "aliases": [],
+      "forbidden_variants": [],
+      "first_seen_chapter": 1,
+      "status": "candidate",
+      "source": "author",
+      "naming_rationale": "说明为何这样命名",
+      "reader_explanation": "首次出现时读者如何理解它是谁",
+      "related_entities": [],
+      "notes": ""
+    }
+  ]
+}

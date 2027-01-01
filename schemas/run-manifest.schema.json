@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Run Manifest",
+  "type": "object",
+  "required": [
+    "run_id", "mode", "chapter_range", "permissions",
+    "context_files", "steps", "outputs", "warnings",
+    "errors", "started_at", "finished_at", "status"
+  ],
+  "properties": {
+    "run_id": { "type": "string", "minLength": 1 },
+    "mode": { "type": "string" },
+    "chapter_range": { "type": "array" },
+    "permissions": { "type": "array", "items": { "type": "string" } },
+    "state_before": { "type": ["string", "null"] },
+    "state_after": { "type": ["string", "null"] },
+    "context_files": { "type": "array" },
+    "steps": { "type": "array" },
+    "outputs": { "type": "array" },
+    "warnings": { "type": "array", "items": { "type": "string" } },
+    "errors": { "type": "array", "items": { "type": "string" } },
+    "started_at": { "type": "string" },
+    "finished_at": { "type": ["string", "null"] },
+    "status": { "type": "string", "enum": ["running", "ok", "failed", "partial", "blocked"] }
+  },
+  "additionalProperties": false
+}

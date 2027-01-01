@@ -1,0 +1,68 @@
+{
+  "schema_version": "2.0.0",
+  "platforms": {
+    "tomato": {
+      "target_pure_words": 2000,
+      "target_platform_chars": 2300,
+      "draft_headroom_ratio": 0.15,
+      "tolerance_ratio": 0.10,
+      "wall_of_text_limit": 0
+    },
+    "qidian": {
+      "target_pure_words": 3000,
+      "target_platform_chars": 3450,
+      "draft_headroom_ratio": 0.15,
+      "tolerance_ratio": 0.10,
+      "wall_of_text_limit": 1
+    },
+    "jjwxc": {
+      "target_pure_words": 3000,
+      "target_platform_chars": 3450,
+      "draft_headroom_ratio": 0.15,
+      "tolerance_ratio": 0.10,
+      "wall_of_text_limit": 1
+    }
+  },
+  "context_budgets_chars": {
+    "craft": 3000,
+    "plan": 8000,
+    "conceive": 14000,
+    "write_plan": 14000,
+    "write_draft": 6500,
+    "review": 10000,
+    "deslop_l1_rules": 3000
+  },
+  "entity_budget": {
+    "max_new_named_per_chapter": 2,
+    "max_new_major_per_chapter": 1,
+    "near_duplicate_edit_distance": 1
+  },
+  "metaphor_policy": {
+    "max_explicit_per_2000_words": 2,
+    "max_per_1000_words": 1.0,
+    "forbid_adjacent_paragraphs": true,
+    "max_per_paragraph": 1,
+    "max_dominant_systems_per_scene": 1
+  },
+  "repair_policy": {
+    "order": ["logic", "continuity", "comprehension", "language_integrity", "style"],
+    "max_rounds_per_issue": 3
+  },
+  "chapter_validation": {
+    "min_chapter": 1,
+    "max_chapter": 20000
+  },
+  "permissions_default_allow": [
+    "context:chat",
+    "context:project:read",
+    "draft:write",
+    "project:memory:propose"
+  ],
+  "permissions_default_deny": [
+    "context:obsidian:read",
+    "project:memory:write",
+    "chapter:promote",
+    "obsidian:write",
+    "external:publish"
+  ]
+}

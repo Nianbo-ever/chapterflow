@@ -1,0 +1,86 @@
+{
+  "schema_version": "2.0.0",
+  "chapter_number": 1,
+  "scenes": [
+    {
+      "scene_id": "s1_check",
+      "time": "22:00",
+      "location": "七号水站",
+      "participants": [
+        {
+          "name": "宋明远",
+          "goal": "核对夜班交接单与水压表",
+          "fear": "因账目差额被停职扣票",
+          "misjudgment": "以为只是旧表打滑",
+          "knows": [
+            "昨夜自己提前锁了总闸"
+          ],
+          "does_not_know": [
+            "谁偷配了备用工牌"
+          ],
+          "uses_knowledge": [
+            "昨夜自己提前锁了总闸"
+          ]
+        },
+        {
+          "name": "值班员",
+          "goal": "按规定在 22:30 前催促签字归档",
+          "knows": [
+            "系统显示凌晨一点有一次开阀记录"
+          ],
+          "does_not_know": [
+            "纸质底单还压在柜底"
+          ],
+          "uses_knowledge": [
+            "系统显示凌晨一点有一次开阀记录"
+          ]
+        }
+      ],
+      "preconditions": [
+        "七号水站夜班交接须核对纸质底单与电子账本"
+      ],
+      "trigger_event": "电子账本多出一条凌晨一点使用宋明远工牌开阀并领走 3 张水票的记录",
+      "protagonist_action": "宋明远没有直接签字，而是拿出柜底纸质底单与旧机械表逐项比对",
+      "resistance": "值班员催促签字并警告延误归档会扣 1 张水票",
+      "key_choice": "宁可先被记一次延迟归档扣 1 张水票，也要把纸质底单复印留证",
+      "cost_paid": "被记延迟归档，手头水票从 5 张减为 4 张",
+      "direct_consequence": "确认机械表走数与纸质底单一致，电子账本凭空多出 3 张水票支出",
+      "state_changes": [
+        "宋明远水票 5 -> 4",
+        "留存纸质底单复印件"
+      ],
+      "reader_gains": [
+        "电子账本与物理表读数不一致",
+        "宋明远手里有可验证凭证"
+      ],
+      "open_questions": [
+        "谁在凌晨一点冒用工牌修改了电子账本？"
+      ],
+      "resources_before": {
+        "水票": 5
+      },
+      "resources_delta": {
+        "水票": -1
+      },
+      "resources_after": {
+        "水票": 4
+      },
+      "relies_on_unseeded_coincidence": false,
+      "introduces_unseeded_rule_patch": false,
+      "opponent_has_unexplained_better_move": false,
+      "protagonist_ignores_obvious_safer_move": false,
+      "counterfactual_check": "若删除柜底纸质底单，宋明远无法当场证伪电子记录；若他直接签字，损失更大且无法留证。",
+      "evidence_chain": [
+        {
+          "conclusion": "电子账本记录存在篡改",
+          "evidence": [
+            "机械表读数未跳",
+            "纸质底单无开阀签章"
+          ],
+          "supported": true
+        }
+      ]
+    }
+  ],
+  "causal_edges": []
+}

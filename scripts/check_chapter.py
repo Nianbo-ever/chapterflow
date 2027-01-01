@@ -1,94 +1,127 @@
 #!/usr/bin/env python3
-"""ChapterFlow 一键统一质检门禁脚本 (v3).
+"""ChapterFlow v0.2 ordered chapter gate runner.
 
-串联运行三项确定性检查（支持任意工作目录调用，自动透传平台与作者风味参数）：
-1. count_words.py       -> 精确字数（纯正文/含标点平台双口径）、目标容差、均段与超长文字墙检测
-2. lint_prose.py        -> 正文纯净度、新老 AI 味、后半章防缩水与作者风味联动门禁
-3. query_benchmarks.py  -> 52 部真实长篇赛道或 9 位大神作者文风指纹横向体检与偏差预警
-
-用法：
-  python <SKILL_DIR>/scripts/check_chapter.py drafts/ch01.md --group 末世收集开荒
-  python <SKILL_DIR>/scripts/check_chapter.py drafts/ch01.md --target 2000 --author 张小花 --strict
-  python <SKILL_DIR>/scripts/check_chapter.py drafts/ch01.md --platform qidian --group 传统史诗升级
+Gate order (fixed by v0.2 policy):
+  1. Logic (causal graph JSON, if provided via --causal-graph)
+  2. Entity governance & naming drift
+  3. Language integrity (omissions, fragments, punctuation pairing/mix, typos)
+  4. Metaphor budget & mixed source domains
+  5. Prose purity & AI-slop lint (incl. imagery repeat advisory)
+  6. Style fingerprint benchmark (non-blocking unless --strict)
+  7. Word count (runs AFTER logic & language integrity; supports --draft-mode +15% headroom)
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
+import time
 from pathlib import Path
+from typing import Any
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
-PLATFORM_DEFAULT_TARGETS = {
-    "tomato": 2000,   # 纯正文 2000（允许 1800–2200），对应番茄后台含标点约 2030–2480 字
-    "qidian": 3000,   # 纯正文 3000（允许 2700–3300）
-    "jjwxc": 3000,    # 纯正文 3000（允许 2700–3300）
-}
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from lib import exit_codes  # noqa: E402
+from lib.atomic_io import reject_symlink_path  # noqa: E402
+from lib.config import load_defaults  # noqa: E402
+from lib.encoding import configure_utf8_io, read_text_strict  # noqa: E402
+from lib.entities import audit_entities, format_entity_report, load_registry  # noqa: E402
+from lib.language_integrity import audit_language_integrity, format_language_report  # noqa: E402
+from lib.logic_check import check_causal_graph_file, format_logic_report  # noqa: E402
+from lib.metaphors import audit_metaphors, format_metaphor_report  # noqa: E402
+from lib.reporting import emit_error, map_exception_to_exit_code  # noqa: E402
 
 
-def configure_utf8_io() -> None:
-    for stream in (sys.stdout, sys.stderr):
-        reconfigure = getattr(stream, "reconfigure", None)
-        if callable(reconfigure):
-            try:
-                reconfigure(encoding="utf-8", errors="replace")
-            except Exception:
-                pass
-
-
-def run_step(title: str, cmd: list[str]) -> int:
-    print(f"\n--- [{title}] ---")
+def _run_subprocess(cmd: list[str]) -> tuple[int, str, str]:
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if proc.stdout.strip():
-        print(proc.stdout.strip())
-    if proc.stderr.strip():
-        print(proc.stderr.strip(), file=sys.stderr)
-    return proc.returncode
+    return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
 
 
 def main() -> int:
     configure_utf8_io()
-    parser = argparse.ArgumentParser(description="ChapterFlow 一键质检门禁（字数 + 纯净度/防缩水 + 52本/作者指纹体检）")
-    parser.add_argument("file", help="待检测的章节草稿 Markdown/文本文件")
-    parser.add_argument("--platform", choices=["tomato", "qidian", "jjwxc"], default="tomato", help="发布平台（默认 tomato）")
-    parser.add_argument("--target", type=int, default=None, help="目标字数（默认：tomato=2000纯字 / qidian,jjwxc=3000纯字；配合 --include-punctuation 时按平台含标点字数计）")
-    parser.add_argument("--tolerance", type=float, default=0.10, help="字数允许偏差比例（默认 0.10）")
-    parser.add_argument("--include-punctuation", action="store_true", help="按含标点非空字符数校核字数（对齐番茄/起点后台统计）")
-    parser.add_argument("--group", default="番茄巅峰王牌", help="对标的赛道分组（默认：番茄巅峰王牌）")
-    parser.add_argument("--author", default=None, help="可选：改为对标单个或逗号分隔的多位大神作者（肘子/三九/卖报/乌贼/狐尾/杀虫队/佛前献花/张小花/三风11/江南/柳岸花又明）")
-    parser.add_argument("--project", default=None, help="可选：作品根目录，联动 memory/ 禁用别名与 3 章意象冷却校验（默认自动探测上级 memory/）")
-    parser.add_argument("--no-memory", action="store_true", help="禁用自动探测并联动 memory/ 校验")
-    parser.add_argument("--strict", action="store_true", help="严格模式：存在 AI 味、后半章缩水、冷却意象复读或显著文风偏离也返回非零退出码")
-    parser.add_argument("--sync-obsidian", action="store_true", help="门禁全部通过后自动调用 sync_obsidian.py 将钩子、记忆与伏笔沉淀进 Obsidian 自动资产区")
-    parser.add_argument("--book", default=None, help="配合 --sync-obsidian：可选书名（默认自动识别）")
-    parser.add_argument("--obsidian-vault", default=None, help="配合 --sync-obsidian：可选本地 Obsidian Vault 路径（默认 5 级自动探测）")
+    t0 = time.perf_counter()
+    parser = argparse.ArgumentParser(description="ChapterFlow v0.2 有序综合质检门禁")
+    parser.add_argument("file")
+    parser.add_argument("--platform", choices=["tomato", "qidian", "jjwxc"], default="tomato")
+    parser.add_argument("--target", type=int, default=None)
+    parser.add_argument("--tolerance", type=float, default=0.10)
+    parser.add_argument("--include-punctuation", action="store_true")
+    parser.add_argument("--draft-mode", action="store_true", help="初稿模式允许 +15% 字数缓冲")
+    parser.add_argument("--group", default="番茄巅峰王牌")
+    parser.add_argument("--author", default=None)
+    parser.add_argument("--project", default=None)
+    parser.add_argument("--registry", default=None)
+    parser.add_argument("--causal-graph", default=None)
+    parser.add_argument("--chapter", type=int, default=None)
+    parser.add_argument("--metaphor-budget", type=int, default=2)
+    parser.add_argument("--no-memory", action="store_true")
+    parser.add_argument("--strict", action="store_true")
+    parser.add_argument("--sync-obsidian", action="store_true")
+    parser.add_argument("--allow-obsidian-write", action="store_true")
+    parser.add_argument("--book", default=None)
+    parser.add_argument("--obsidian-vault", default=None)
+    parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
 
-    target_file = Path(args.file)
-    if not target_file.exists():
-        print(f"[ERROR] 文件不存在: {target_file}", file=sys.stderr)
-        return 2
+    try:
+        target_file = Path(args.file)
+        reject_symlink_path(target_file)
+        prose_text = read_text_strict(target_file)
+    except Exception as exc:
+        code, msg = map_exception_to_exit_code(exc)
+        return emit_error(code, msg, as_json=args.json)
 
-    if args.target is not None:
-        target_words = args.target
-    elif args.include_punctuation and args.platform == "tomato":
-        target_words = 2300
-    else:
-        target_words = PLATFORM_DEFAULT_TARGETS[args.platform]
-
+    cfg = load_defaults()
+    p_cfg = cfg["platforms"][args.platform]
+    target_words = args.target if args.target is not None else (
+        p_cfg["target_platform_chars"] if args.include_punctuation else p_cfg["target_pure_words"]
+    )
     py = sys.executable
 
-    words_cmd = [py, str(SCRIPTS_DIR / "count_words.py"), str(target_file), "--target", str(target_words)]
-    if args.include_punctuation:
-        words_cmd.append("--include-punctuation")
-    if abs(args.tolerance - 0.10) > 1e-9:
-        min_w = int(round(target_words * (1.0 - args.tolerance)))
-        max_w = int(round(target_words * (1.0 + args.tolerance)))
-        words_cmd.extend(["--min", str(min_w), "--max", str(max_w)])
-    rc_words = run_step("1/3 字数与竖屏段落门禁", words_cmd)
+    stages: list[dict[str, Any]] = []
+    any_failed = False
 
-    lint_cmd = [py, str(SCRIPTS_DIR / "lint_prose.py"), str(target_file), "--platform", args.platform]
+    # 1. Logic gate (causal graph JSON if provided)
+    logic_res = None
+    if args.causal_graph:
+        try:
+            logic_res = check_causal_graph_file(Path(args.causal_graph), target_chapter=args.chapter)
+            logic_failed = logic_res["blocking_count"] > 0 or (args.strict and logic_res["review_required_count"] > 0)
+            stages.append({"stage": "1_logic", "status": logic_res["status"], "failed": logic_failed, "report": logic_res})
+            any_failed = any_failed or logic_failed
+        except Exception as exc:
+            code, msg = map_exception_to_exit_code(exc)
+            return emit_error(code, msg, as_json=args.json)
+
+    # 2. Entity governance
+    reg_data = None
+    if args.registry:
+        reg_data = load_registry(Path(args.registry))
+    elif args.project and (Path(args.project) / "memory" / "entity_registry.json").is_file():
+        reg_data = load_registry(Path(args.project) / "memory" / "entity_registry.json")
+    ent_res = audit_entities(prose_text, registry=reg_data)
+    ent_failed = ent_res["blocking_count"] > 0 or (args.strict and ent_res["review_required_count"] > 0)
+    stages.append({"stage": "2_entities", "status": ent_res["status"], "failed": ent_failed, "report": ent_res})
+    any_failed = any_failed or ent_failed
+
+    # 3. Language integrity
+    lang_res = audit_language_integrity(prose_text)
+    lang_failed = lang_res["deterministic_count"] > 0 or (args.strict and lang_res["semantic_candidate_count"] > 0)
+    stages.append({"stage": "3_language", "status": lang_res["status"], "failed": lang_failed, "report": lang_res})
+    any_failed = any_failed or lang_failed
+
+    # 4. Metaphor budget
+    meta_res = audit_metaphors(prose_text, max_per_2000_words=args.metaphor_budget)
+    meta_failed = args.strict and meta_res["warnings_count"] > 0
+    stages.append({"stage": "4_metaphors", "status": meta_res["status"], "failed": meta_failed, "report": meta_res})
+    any_failed = any_failed or meta_failed
+
+    # 5. Purity & AI-slop lint (skip duplicate quality gates since stages 2-4 ran explicitly)
+    lint_cmd = [py, str(SCRIPTS_DIR / "lint_prose.py"), str(target_file), "--platform", args.platform, "--no-quality-gates", "--json"]
     if args.author:
         lint_cmd.extend(["--author", args.author])
     if args.project:
@@ -97,54 +130,97 @@ def main() -> int:
         lint_cmd.append("--no-memory")
     if args.strict:
         lint_cmd.append("--strict")
-    rc_lint = run_step("2/3 纯净度、去 AI 味与半章防缩水门禁", lint_cmd)
+    rc_lint, out_lint, err_lint = _run_subprocess(lint_cmd)
+    lint_failed = rc_lint != 0
+    stages.append({"stage": "5_lint", "exit_code": rc_lint, "failed": lint_failed, "stdout": out_lint[:1500], "stderr": err_lint[:500]})
+    any_failed = any_failed or lint_failed
 
-    bench_cmd = [
-        py,
-        str(SCRIPTS_DIR / "query_benchmarks.py"),
-        "--compare",
-        str(target_file),
-        "--platform",
-        args.platform,
-    ]
-    if args.author:
-        bench_cmd.extend(["--author", args.author])
-    else:
-        bench_cmd.extend(["--group", args.group])
+    # 6. Style fingerprint benchmark
+    bench_cmd = [py, str(SCRIPTS_DIR / "query_benchmarks.py"), "--compare", str(target_file), "--platform", args.platform]
+    bench_cmd.extend(["--author", args.author] if args.author else ["--group", args.group])
     if args.strict:
         bench_cmd.append("--strict")
-    rc_bench = run_step("3/3 52本真实文风指纹体检", bench_cmd)
+    rc_bench, out_bench, err_bench = _run_subprocess(bench_cmd)
+    bench_failed = rc_bench != 0
+    stages.append({"stage": "6_benchmark", "exit_code": rc_bench, "failed": bench_failed, "stdout": out_bench[:1500], "stderr": err_bench[:500]})
+    any_failed = any_failed or bench_failed
 
-    print("\n=== 综合门禁结论 ===")
-    overall = 0 if (rc_words == 0 and rc_lint == 0 and rc_bench == 0) else 1
-    if overall == 0:
-        print("[ALL PASS] 字数达标、正文纯净零阻断、指纹体检已通过，可进入人工终审或交付。")
-        if args.sync_obsidian:
-            resolved_target = target_file.resolve()
-            if args.project:
-                proj_root = Path(args.project).resolve()
-            elif resolved_target.parent.name in {"drafts", "chapters"}:
-                proj_root = resolved_target.parent.parent
-            else:
-                proj_root = resolved_target.parent
-            sync_cmd = [py, str(SCRIPTS_DIR / "sync_obsidian.py"), str(proj_root), str(resolved_target)]
-            if args.book:
-                sync_cmd.extend(["--book", args.book])
-            if args.obsidian_vault:
-                sync_cmd.extend(["--obsidian-vault", args.obsidian_vault])
-            run_step("4/4 全自动回写 Obsidian 资产沉淀", sync_cmd)
+    # 7. Word count (deliberately runs LAST after logic & language integrity!)
+    words_cmd = [py, str(SCRIPTS_DIR / "count_words.py"), str(target_file), "--target", str(target_words), "--json"]
+    if args.include_punctuation:
+        words_cmd.append("--include-punctuation")
+    if args.draft_mode:
+        words_cmd.append("--draft-mode")
+    if abs(args.tolerance - 0.10) > 1e-9 and not args.draft_mode:
+        words_cmd.extend([
+            "--min", str(max(1, int(round(target_words * (1.0 - args.tolerance))))),
+            "--max", str(int(round(target_words * (1.0 + args.tolerance)))),
+        ])
+    rc_words, out_words, err_words = _run_subprocess(words_cmd)
+    words_failed = rc_words != 0
+    stages.append({"stage": "7_words", "exit_code": rc_words, "failed": words_failed, "stdout": out_words[:1000], "stderr": err_words[:500]})
+    any_failed = any_failed or words_failed
+
+    sync_info = None
+    overall_code = exit_codes.CHECK_FAILED if any_failed else exit_codes.OK
+
+    # Only sync Obsidian when ALL gates pass AND explicit permission + vault were supplied; propagate failure exit code!
+    if args.sync_obsidian and not any_failed:
+        proj_root = Path(args.project).resolve() if args.project else (
+            target_file.resolve().parent.parent if target_file.resolve().parent.name in {"drafts", "chapters"} else target_file.resolve().parent
+        )
+        sync_cmd = [py, str(SCRIPTS_DIR / "sync_obsidian.py"), str(proj_root), str(target_file.resolve()), "--json"]
+        if args.book:
+            sync_cmd.extend(["--book", args.book])
+        if args.obsidian_vault:
+            sync_cmd.extend(["--obsidian-vault", args.obsidian_vault])
+        if args.allow_obsidian_write:
+            sync_cmd.append("--allow-obsidian-write")
+        rc_sync, out_sync, err_sync = _run_subprocess(sync_cmd)
+        sync_info = {"exit_code": rc_sync, "stdout": out_sync[:1000], "stderr": err_sync[:500]}
+        if rc_sync != 0:
+            overall_code = rc_sync
+
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    payload = {
+        "status": "PASS" if overall_code == 0 else "NEEDS_FIX",
+        "exit_code": overall_code,
+        "elapsed_ms": elapsed_ms,
+        "gate_order": [s["stage"] for s in stages],
+        "stages": stages,
+        "sync_obsidian": sync_info,
+    }
+
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
-        fails = []
-        if rc_words != 0:
-            fails.append(f"字数门禁(exit={rc_words})")
-        if rc_lint != 0:
-            fails.append(f"纯净度/AI味门禁(exit={rc_lint})")
-        if rc_bench != 0:
-            fails.append(f"指纹偏离体检(exit={rc_bench})")
-        print(f"[NEEDS FIX] 未通过项: {', '.join(fails)}")
-        if args.sync_obsidian:
-            print("[SKIP SYNC] 门禁未全部通过，暂不回写 Obsidian 自动资产，请修复后复测。")
-    return overall
+        print(f"=== ChapterFlow v0.2 有序综合门禁 ({elapsed_ms}ms) ===")
+        if logic_res is not None:
+            for ln in format_logic_report(logic_res):
+                print(ln)
+        for ln in format_entity_report(ent_res):
+            print(ln)
+        for ln in format_language_report(lang_res):
+            print(ln)
+        for ln in format_metaphor_report(meta_res):
+            print(ln)
+        print(f"[5_lint] exit={rc_lint}")
+        if out_lint:
+            try:
+                ldata = json.loads(out_lint)
+                print(f"  status={ldata.get('status')} blocking={ldata.get('blocking_count')} review={ldata.get('review_required_count')} hints={ldata.get('advisory_count')}")
+            except json.JSONDecodeError:
+                print(out_lint)
+        print(f"[6_benchmark] exit={rc_bench}")
+        if out_bench:
+            print(out_bench)
+        print(f"[7_words] exit={rc_words}")
+        if out_words:
+            print(out_words)
+        if sync_info is not None:
+            print(f"[sync_obsidian] exit={sync_info['exit_code']}")
+        print(f"=== 结论: {payload['status']} (exit={overall_code}) ===")
+    return overall_code
 
 
 if __name__ == "__main__":

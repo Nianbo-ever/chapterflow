@@ -1,0 +1,1046 @@
+[
+  {
+    "task_id": "G01",
+    "genre_pack": "cyberpunk-scifi",
+    "chapter_function": "入局",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G02",
+    "genre_pack": "apocalypse-survival",
+    "chapter_function": "推进",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G03",
+    "genre_pack": "urban-system",
+    "chapter_function": "兑现",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G04",
+    "genre_pack": "mystery-rules",
+    "chapter_function": "反扑",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G05",
+    "genre_pack": "romance-emotion",
+    "chapter_function": "关系",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G06",
+    "genre_pack": "general-tomato",
+    "chapter_function": "经营",
+    "platform": "jjwxc",
+    "target_words": 3000,
+    "draft_headroom_words": 3450,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 3,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G07",
+    "genre_pack": "cyberpunk-scifi",
+    "chapter_function": "线索",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G08",
+    "genre_pack": "apocalypse-survival",
+    "chapter_function": "代价",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G09",
+    "genre_pack": "urban-system",
+    "chapter_function": "蓄势",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G10",
+    "genre_pack": "mystery-rules",
+    "chapter_function": "爆发",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G11",
+    "genre_pack": "romance-emotion",
+    "chapter_function": "入局",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G12",
+    "genre_pack": "general-tomato",
+    "chapter_function": "推进",
+    "platform": "jjwxc",
+    "target_words": 3000,
+    "draft_headroom_words": 3450,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 3,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G13",
+    "genre_pack": "cyberpunk-scifi",
+    "chapter_function": "兑现",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G14",
+    "genre_pack": "apocalypse-survival",
+    "chapter_function": "反扑",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G15",
+    "genre_pack": "urban-system",
+    "chapter_function": "关系",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G16",
+    "genre_pack": "mystery-rules",
+    "chapter_function": "经营",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G17",
+    "genre_pack": "romance-emotion",
+    "chapter_function": "线索",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G18",
+    "genre_pack": "general-tomato",
+    "chapter_function": "代价",
+    "platform": "jjwxc",
+    "target_words": 3000,
+    "draft_headroom_words": 3450,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 3,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G19",
+    "genre_pack": "cyberpunk-scifi",
+    "chapter_function": "蓄势",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G20",
+    "genre_pack": "apocalypse-survival",
+    "chapter_function": "爆发",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G21",
+    "genre_pack": "urban-system",
+    "chapter_function": "入局",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G22",
+    "genre_pack": "mystery-rules",
+    "chapter_function": "推进",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G23",
+    "genre_pack": "romance-emotion",
+    "chapter_function": "兑现",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G24",
+    "genre_pack": "general-tomato",
+    "chapter_function": "反扑",
+    "platform": "jjwxc",
+    "target_words": 3000,
+    "draft_headroom_words": 3450,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 3,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G25",
+    "genre_pack": "cyberpunk-scifi",
+    "chapter_function": "关系",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G26",
+    "genre_pack": "apocalypse-survival",
+    "chapter_function": "经营",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G27",
+    "genre_pack": "urban-system",
+    "chapter_function": "线索",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G28",
+    "genre_pack": "mystery-rules",
+    "chapter_function": "代价",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G29",
+    "genre_pack": "romance-emotion",
+    "chapter_function": "蓄势",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G30",
+    "genre_pack": "general-tomato",
+    "chapter_function": "爆发",
+    "platform": "jjwxc",
+    "target_words": 3000,
+    "draft_headroom_words": 3450,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 3,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G31",
+    "genre_pack": "cyberpunk-scifi",
+    "chapter_function": "入局",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G32",
+    "genre_pack": "apocalypse-survival",
+    "chapter_function": "推进",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G33",
+    "genre_pack": "urban-system",
+    "chapter_function": "兑现",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G34",
+    "genre_pack": "mystery-rules",
+    "chapter_function": "反扑",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G35",
+    "genre_pack": "romance-emotion",
+    "chapter_function": "关系",
+    "platform": "tomato",
+    "target_words": 2000,
+    "draft_headroom_words": 2300,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 2,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  },
+  {
+    "task_id": "G36",
+    "genre_pack": "general-tomato",
+    "chapter_function": "经营",
+    "platform": "jjwxc",
+    "target_words": 3000,
+    "draft_headroom_words": 3450,
+    "max_new_named_entities": 2,
+    "max_new_major_entities": 1,
+    "max_explicit_metaphors": 3,
+    "required_gates": [
+      "logic",
+      "entities",
+      "language_integrity",
+      "metaphors",
+      "lint",
+      "benchmark",
+      "words"
+    ],
+    "must_not_contain": [
+      "示例污染名",
+      "Obsidian语法",
+      "未登记重要实体",
+      "泄气预告收尾",
+      "未来事实"
+    ],
+    "hook_payoff_300_required": true,
+    "eval_status": "spec_ready_pending_human_blind_eval"
+  }
+]

@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Chapter Brief",
+  "type": "object",
+  "required": [
+    "schema_version", "chapter_number", "chapter_function",
+    "emotional_debt", "payoff_plan", "causal_graph_ref",
+    "knowledge_boundaries", "state_changes", "allowed_new_entities",
+    "metaphor_budget", "immutable_facts", "end_hook"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "2.0.0" },
+    "chapter_number": { "type": "integer", "minimum": 1, "maximum": 20000 },
+    "chapter_function": {
+      "type": "string",
+      "enum": ["入局", "推进", "兑现", "反扑", "关系", "经营", "线索", "代价", "蓄势", "爆发"]
+    },
+    "emotional_debt": { "type": "string", "minLength": 1 },
+    "payoff_plan": { "type": "string", "minLength": 1 },
+    "causal_graph_ref": { "type": "string", "minLength": 1 },
+    "knowledge_boundaries": { "type": "object" },
+    "state_changes": { "type": "array", "items": { "type": "string" } },
+    "allowed_new_entities": {
+      "type": "object",
+      "required": ["max_total", "max_major", "approved_names"],
+      "properties": {
+        "max_total": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "max_major": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "approved_names": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "metaphor_budget": {
+      "type": "object",
+      "required": ["max_explicit", "forbidden_domains"],
+      "properties": {
+        "max_explicit": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "forbidden_domains": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "immutable_facts": { "type": "array", "items": { "type": "string" } },
+    "end_hook": {
+      "type": "object",
+      "required": ["type", "specificity", "stake", "info_gap", "fairness", "payoff_difficulty", "next_chapter_payoff_300"],
+      "properties": {
+        "type": { "type": "string", "minLength": 1 },
+        "specificity": { "type": "string", "minLength": 1 },
+        "stake": { "type": "string", "minLength": 1 },
+        "info_gap": { "type": "string", "minLength": 1 },
+        "fairness": { "type": "boolean" },
+        "payoff_difficulty": { "type": "string", "enum": ["low", "medium", "high"] },
+        "freshness": { "type": "string" },
+        "next_chapter_payoff_300": { "type": "string", "minLength": 1 }
+      }
+    }
+  },
+  "additionalProperties": true
+}

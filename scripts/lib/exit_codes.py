@@ -1,0 +1,21 @@
+"""Unified exit codes for all ChapterFlow v0.2 CLI commands."""
+
+from __future__ import annotations
+
+OK = 0
+CHECK_FAILED = 1
+BAD_ARGS = 2
+IO_ERROR = 3
+PERMISSION_DENIED = 4
+PARTIAL = 5
+INTERNAL_ERROR = 10
+
+EXIT_CODE_NAMES = {
+    OK: "OK",
+    CHECK_FAILED: "CHECK_FAILED",
+    BAD_ARGS: "BAD_ARGS",
+    IO_ERROR: "IO_ERROR",
+    PERMISSION_DENIED: "PERMISSION_DENIED",
+    PARTIAL: "PARTIAL",
+    INTERNAL_ERROR: "INTERNAL_ERROR",
+}

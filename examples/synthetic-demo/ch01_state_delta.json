@@ -1,0 +1,36 @@
+{
+  "schema_version": "2.0.0",
+  "chapter_number": 1,
+  "proposal_status": "proposed",
+  "events": [
+    "宋明远在七号水站发现电子账本多出凌晨开阀记录，并用纸质底单留证。"
+  ],
+  "character_states": [
+    {
+      "name": "宋明远",
+      "injury": "无",
+      "evidence": [
+        "纸质底单复印件"
+      ]
+    }
+  ],
+  "resource_deltas": {
+    "水票": -1
+  },
+  "new_entity_proposals": [],
+  "foreshadowing_updates": [
+    {
+      "id": "F01",
+      "action": "plant",
+      "detail": "底单背面出现湿手印"
+    }
+  ],
+  "promises_and_hooks": [
+    {
+      "type": "anomaly_detail",
+      "next_300_payoff": "检查湿手印来源与值班员手套"
+    }
+  ],
+  "imagery_repeat_hints": [],
+  "next_chapter_entry": "宋明远盯着复印件背面的湿拇指印。"
+}
