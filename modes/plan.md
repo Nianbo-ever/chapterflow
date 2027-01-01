@@ -2,10 +2,10 @@
 
 > 预算：≤ 8,000 中文字符。按需读 1 份 `packs/genres/<genre>/planning.md` + [logic-gates.md](../references/logic-gates.md) + [entity-governance.md](../references/entity-governance.md)。
 
-## 执行步骤
+## 执行步骤（三表先行，无节拍表禁写正文）
 1. **书级合同（Book Contract）**：开书时先填 `templates/book-contract.md`（并符合 `schemas/book-contract.schema.json`），锁定读者/承诺/发动机/反承诺/命名风格卡/比喻偏好与禁用表面标记。
 2. **明确章节功能**（勿每章套同一高压四拍）：`入局 / 推进 / 兑现 / 反扑 / 关系 / 经营 / 线索 / 代价 / 蓄势 / 爆发`。
-3. **先建因果图，再出 Brief**：用 `schemas/scene-causal-graph.schema.json` 构建场景因果图，并运行 `chapterflow.py check-logic <graph.json> --chapter <N>` 确保无孤儿结果、孤儿行动、知识越界、时间/空间/资源冲突与巧合救场。
-4. **事前实体治理**：检查 `memory/entity_registry.json`；默认每章新增具名实体 ≤ 2 个（重要实体 ≤ 1 个），一次性路人优先使用身份称呼。
-5. **生成章节 Brief**：按 `templates/chapter-brief.md` 写入因果摘要、情绪账本、知识边界、状态变化、实体预算、比喻预算、不可改事实、钩子偿还计划。
-6. **停点**：仅交付规划与 Brief，**等作者拍板，绝不偷跑正文**。
+3. **反派计划先行**：填写 [templates/antagonist-plan.md](../templates/antagonist-plan.md)，先让对手按自身利益制定最优计划（目标、资源、底线、失败条件、每步算计），明确可被主角利用的结构性漏洞。
+4. **信息表锁定（揭一留二）**：填写 [templates/information-ledger.md](../templates/information-ledger.md)，锁定谁知道什么、何时知道、读者知道什么，确保**每章只揭 1 谜、留 2 谜**且禁止上帝视角泄底。
+5. **节拍表定稿（必填六项 + 情绪曲线）**：填写 [templates/beat-sheet.md](../templates/beat-sheet.md)（参考 [logic-drills/beat-template.md](../logic-drills/beat-template.md)），每拍写全 **目标、动机、知识边界、对方反制、代价、状态变化** 及心理/动作/感官抓手，走完 **`压抑 → 侥幸 → 恐惧/爆发 → 钩子`**。
+6. **停点**：仅交付三表与规划，**等作者拍板（或显式授权试写）后才进入 `modes/write.md`，绝不偷跑正文**。

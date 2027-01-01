@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.2.6] - 2027-01-01
+### Changed (Strategic Pivot: Logic-First Workflow & Training Assets)
+- **停修正则门禁，冻结 v0.2.5 四大规则模块**（`scripts/lib/entities.py`、`language_integrity.py`、`metaphors.py`、`reconcile.py` 保持 **4/4 SHA-256 哈希完全一致**，未改一行代码）。
+- **`SKILL.md` 与 `modes/{plan,write,review,deslop}.md` 全面切换至逻辑优先工作流**：
+  - `write.md`：设立前置硬门禁——无 `beat-sheet.md` / `antagonist-plan.md` / `information-ledger.md` 三表严禁开写正文；正则 `check` 降级为辅助参考。
+  - `review.md`：要求由未参与写作的独立 Agent 执行五问审稿（逐条引用正文原句），并随机抽取 `logic-drills` 题自检及排查错题集。
+  - `deslop.md`：落实“去水不删人”原则，保留主角心理、动作与感官细节，清理无推进功能的重复物件。
+
+### Added
+- **前置与审稿核心模板（4 份）**：`templates/beat-sheet.md`（每拍 6 项 + 情绪曲线 + 心理/动作/感官抓手）、`templates/antagonist-plan.md`、`templates/information-ledger.md`（硬锁每章只揭 1 谜、留 2 谜）、`templates/independent-review-checklist.md`。
+- **`logic-drills/` 训练题库与错题闭环**（严守许可边界，仅抽取公开数据集结构并全部原创中文网文场景，**未复制任何公开数据集原文或译文**）：
+  - `logic-drills/README.md`（7 项来源与许可台账，标注 `CC BY-NC` 非商用限制）
+  - `logic-drills/beat-template.md`（融合 ATOMIC 2020 `xIntent/xNeed/xWant/xEffect/xReact/oReact`、ROCStories 五句因果链与 Event2Mind）
+  - `logic-drills/motivation-questions.json`（**60 道原创题**：`social_iqa` 20 / `story_cloze` 20 / `lot_causal` 20）
+  - `logic-drills/contrast-samples.md`（**80 个原创对照样本**：4 大类 × 20 组「降智版 vs 聪明版 + 差异标注」）
+  - `logic-drills/mistake-log.md`（首批录入 `M-01`–`M-07`，含“外卖员问贵姓”“反复提饺子”；经三题材试写独立审稿自动追加 `M-08`–`M-10` 并同步回 `independent-review-checklist.md`）
+  - `scripts/draw_logic_drills.py`（只读随机抽题与题库统计工具，`--stats` 验证 60 题 + 80 对照样本）
+- **三题材试写包与独立审稿报告**（`docs/evals/logic-pilots/`，初稿刻意保留未改以供作者盲读验证首轮流程）：
+  - `01-urban-ability-delivery/`（都市异能送餐，纯字 2,021；独立审稿 `REVISION_REQUIRED`：0 通过 / 1 需修 / 4 阻断，抓出空间断层、电动车消失、反派约束失效与实名留证、巧合回拨、异能时限冲突）
+  - `02-apocalypse-stockpile/`（末世囤货，纯字 2,150；独立审稿 `REVISE`：1 通过 / 4 需修，抓出男靴与台词矛盾、4 处限制视角盲区/`LOT-04` 证据跳步、遮光帘重复拉严）
+  - `03-rule-horror/`（规则怪谈，纯字 2,106；独立审稿 `REVISE`：4 通过 / 1 需修，抓出检查笔误写“头顶”+室内未断电骤黑、“右肘”误写“右肩”）
+  - `docs/evals/logic-pilots/blind-reading-sheet.md`（**空白**作者盲读评分表，状态 `UNVERIFIED_PENDING_HUMAN_REVIEW`，严禁 AI 代填）
+
 ## [0.2.5] - 2027-01-01
 ### Added
 - **`tests/regression_v024/run_regression_v024.py`**：将 v0.2.4 暴露的 32 篇语料改称 `regression_v024`（`tests/holdout_v024/run_holdout_v024.py` 保留为弃用转发壳），纳入 `chapterflow.py eval` 并配置 FPR/FNR 超阈值非零退出。
