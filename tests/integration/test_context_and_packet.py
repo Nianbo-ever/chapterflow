@@ -74,6 +74,31 @@ class TestContextAndWriterPacket(unittest.TestCase):
             build_writer_packet(**self._sample_packet_kwargs(
                 language_integrity_rules=["极长规则内容" * 1200]
             ))
+        # Full JSON budget enforced independently of markdown budget!
+        with self.assertRaises(ValueError):
+            build_writer_packet(**self._sample_packet_kwargs(
+                json_budget_chars=500,
+                markdown_budget_chars=20000,
+            ))
+
+    def test_writer_packet_nested_pollution_and_final_hash(self) -> None:
+        from lib.writer_packet import verify_packet_hash
+
+        pkt = build_writer_packet(**self._sample_packet_kwargs())
+        self.assertTrue(verify_packet_hash(pkt))
+        tampered = dict(pkt)
+        tampered["rendered_markdown_chars"] = pkt["rendered_markdown_chars"] + 1
+        self.assertFalse(verify_packet_hash(tampered))
+
+        # Nested forbidden key & nested legacy contamination term MUST raise!
+        with self.assertRaises(ValueError):
+            build_writer_packet(**self._sample_packet_kwargs(
+                scene_contracts=[{"scene_id": "s1", "nested": {"review_checklist": ["leak"]}}]
+            ))
+        with self.assertRaises(ValueError):
+            build_writer_packet(**self._sample_packet_kwargs(
+                characters=[{"name": "宋明远", "desire": "偷拿尿素袋", "does_not_know": [], "voice": "简"}]
+            ))
 
     def test_context_recalls_prior_and_blocks_wna_future(self) -> None:
         with tempfile.TemporaryDirectory() as td:

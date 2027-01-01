@@ -171,11 +171,14 @@ class PendingWrite:
 
 @dataclass
 class TransactionResult:
-    status: str  # committed | dry_run | partial_rolled_back | preflight_failed
+    status: str  # committed | dry_run | partial_rolled_back | partial_needs_recovery | preflight_failed
     applied: list[dict[str, Any]] = field(default_factory=list)
+    written_files: list[str] = field(default_factory=list)
+    unwritten_files: list[str] = field(default_factory=list)
     failed: list[dict[str, Any]] = field(default_factory=list)
     rollback_errors: list[dict[str, Any]] = field(default_factory=list)
     recovery_backups: list[str] = field(default_factory=list)
+    recovery_paths: list[str] = field(default_factory=list)
 
 
 class MultiFileTransaction:
@@ -213,22 +216,31 @@ class MultiFileTransaction:
     def commit(self, *, keep_backups: bool = False) -> TransactionResult:
         errors = self.preflight()
         if errors:
-            return TransactionResult(status="preflight_failed", failed=errors)
+            return TransactionResult(
+                status="preflight_failed",
+                unwritten_files=[op.path.name for op in self._ops],
+                failed=errors,
+            )
 
         if self.dry_run:
             applied = [
                 atomic_write_text(op.path, op.content, base_dir=op.base_dir, backup=True, dry_run=True)
                 for op in self._ops
             ]
-            return TransactionResult(status="dry_run", applied=applied)
+            return TransactionResult(
+                status="dry_run",
+                applied=applied,
+                unwritten_files=[op.path.name for op in self._ops],
+            )
 
         applied: list[dict[str, Any]] = []
+        written_files: list[str] = []
         undo_stack: list[tuple[Path, str | None, bool]] = []
         failed: list[dict[str, Any]] = []
         rollback_errors: list[dict[str, Any]] = []
         recovery_backups: list[str] = []
 
-        for op in self._ops:
+        for idx, op in enumerate(self._ops):
             target = (
                 ensure_within_base(op.path, op.base_dir, reject_symlinks=True)
                 if op.base_dir is not None
@@ -238,16 +250,19 @@ class MultiFileTransaction:
             try:
                 res = atomic_write_text(op.path, op.content, base_dir=op.base_dir, backup=True, dry_run=False)
                 applied.append(res)
+                written_files.append(target.name)
                 bpath = res.get("backup")
                 undo_stack.append((target, bpath, existed))
                 if bpath:
                     recovery_backups.append(bpath)
             except ChapterFlowIOError as exc:
                 failed.append({"target": target.name, "category": exc.category, "error": str(exc)})
+                unwritten = [u.path.name for u in self._ops[idx:]]
                 break
+        else:
+            unwritten = []
 
         if failed:
-            # Roll back previously applied writes in reverse order.
             for target, bpath, existed in reversed(undo_stack):
                 try:
                     if existed and bpath and Path(bpath).is_file():
@@ -256,12 +271,16 @@ class MultiFileTransaction:
                         target.unlink()
                 except OSError as exc:
                     rollback_errors.append({"target": target.name, "error": str(exc)})
+            final_status = "partial_needs_recovery" if rollback_errors else "partial_rolled_back"
             return TransactionResult(
-                status="partial_rolled_back",
+                status=final_status,
                 applied=applied,
+                written_files=written_files if rollback_errors else [],
+                unwritten_files=unwritten,
                 failed=failed,
                 rollback_errors=rollback_errors,
                 recovery_backups=recovery_backups,
+                recovery_paths=list(recovery_backups),
             )
 
         if not keep_backups:
@@ -272,4 +291,11 @@ class MultiFileTransaction:
                     pass
             recovery_backups = []
 
-        return TransactionResult(status="committed", applied=applied, recovery_backups=recovery_backups)
+        return TransactionResult(
+            status="committed",
+            applied=applied,
+            written_files=written_files,
+            unwritten_files=[],
+            recovery_backups=recovery_backups,
+            recovery_paths=list(recovery_backups),
+        )

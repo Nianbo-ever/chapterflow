@@ -290,12 +290,31 @@ class TestSafetyFoundation(unittest.TestCase):
             proj = Path(td) / "proj"
             (proj / "drafts").mkdir(parents=True)
             # Clean short draft passes gates -> sync fails (missing --allow-obsidian-write) -> MUST propagate nonzero!
+            # Provide full strict-required inputs (--causal-graph, --registry, --brief) with --no-strict on benchmark variance.
+            cg = proj / "drafts" / "cg.json"
+            reg = proj / "drafts" / "reg.json"
+            br = proj / "drafts" / "br.json"
+            cg.write_text(json.dumps({
+                "schema_version": "2.0.0", "chapter_number": 1,
+                "scenes": [{
+                    "scene_id": "s1", "time": "20:00", "location": "家",
+                    "participants": [{"name": "宋明远", "goal": "锁门", "knows": ["门锁"], "does_not_know": ["秘密"], "uses_knowledge": ["门锁"]}],
+                    "preconditions": ["已到家"], "trigger_event": "宋明远锁好大门", "protagonist_action": "回家休息",
+                    "resistance": "无", "key_choice": "锁门", "cost_paid": "疲惫", "direct_consequence": "休息",
+                    "state_changes": ["已休息"], "reader_gains": ["安稳"], "open_questions": ["次日"],
+                    "counterfactual_check": "必须锁门。",
+                }], "causal_edges": [],
+            }, ensure_ascii=False), encoding="utf-8")
+            reg.write_text(json.dumps({"entities": [{"canonical_name": "宋明远", "status": "approved", "aliases": [], "forbidden_variants": []}]}, ensure_ascii=False), encoding="utf-8")
+            br.write_text(json.dumps({"allowed_new_entities": {"max_total": 0, "max_major": 0, "approved_names": []}, "metaphor_budget": {"max_explicit": 1, "forbidden_domains": []}}, ensure_ascii=False), encoding="utf-8")
+
             clean = proj / "drafts" / "ch01.md"
             clean.write_text("# 第1章\n宋明远锁好大门，然后回家休息。\n", encoding="utf-8")
             p_sync = subprocess.run(
                 [
                     sys.executable, str(SCRIPTS_DIR / "check_chapter.py"), str(clean),
-                    "--target", "15", "--tolerance", "0.50",
+                    "--causal-graph", str(cg), "--registry", str(reg), "--brief", str(br),
+                    "--no-strict", "--target", "15", "--tolerance", "0.50",
                     "--sync-obsidian", "--obsidian-vault", str(Path(td) / "no_vault"),
                 ],
                 capture_output=True, text=True, encoding="utf-8",
@@ -326,6 +345,183 @@ class TestSafetyFoundation(unittest.TestCase):
             self.assertGreater(data["quality_gates"]["metaphors"]["explicit_metaphor_count"], 4)
             self.assertGreater(data["quality_gates"]["language"]["semantic_candidate_count"], 2)
             self.assertTrue(data["quality_gates"]["entities"]["budget_exceeded"])
+
+    def test_17_strict_default_fails_on_missing_gates_and_diagnostic_flag(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            draft = Path(td) / "ch01.md"
+            draft.write_text("# 第1章\n宋明远锁好大门回家休息。\n", encoding="utf-8")
+            p_fail = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "check_chapter.py"), str(draft), "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p_fail.returncode, exit_codes.CHECK_FAILED)
+            payload = json.loads(p_fail.stdout)
+            self.assertEqual(payload["status"], "FAIL")
+            self.assertEqual(len(payload["missing_gates"]), 3)
+
+            p_diag = subprocess.run(
+                [
+                    sys.executable, str(SCRIPTS_DIR / "check_chapter.py"), str(draft),
+                    "--allow-missing-gates", "--no-strict", "--target", "12", "--tolerance", "0.50", "--json",
+                ],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p_diag.returncode, exit_codes.OK)
+            diag_data = json.loads(p_diag.stdout)
+            self.assertEqual(diag_data["status"], "INCOMPLETE_DIAGNOSTIC")
+            self.assertEqual(len(diag_data["incomplete_gates"]), 3)
+
+    def test_18_config_ssot_corrupt_hard_fails(self) -> None:
+        from lib.config import ConfigError, load_defaults
+
+        with tempfile.TemporaryDirectory() as td:
+            bad_cfg = Path(td) / "defaults.json"
+            bad_cfg.write_text("{corrupt json", encoding="utf-8")
+            with self.assertRaises(ConfigError):
+                load_defaults(bad_cfg)
+            incomplete_cfg = Path(td) / "defaults2.json"
+            incomplete_cfg.write_text('{"schema_version": "2.1.0"}', encoding="utf-8")
+            with self.assertRaises(ConfigError):
+                load_defaults(incomplete_cfg)
+
+    def test_19_write_boundaries_forbid_self_validation_and_protect_canon(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td) / "proj"
+            (proj / "drafts").mkdir(parents=True)
+            spec = Path(td) / "spec.json"
+            spec.write_text(json.dumps({
+                "chapter_number": 1, "chapter_function": "线索",
+                "scene_contracts": [{"scene_id": "s1", "time": "20:00", "location": "水站", "goal": "核", "obstacle": "催", "choice": "留", "cost": "1", "state_change": "x"}],
+                "characters": [{"name": "宋明远", "desire": "查", "does_not_know": [], "voice": "简"}],
+                "registered_entities": ["宋明远"],
+            }, ensure_ascii=False), encoding="utf-8")
+            # packet --out-dir WITHOUT --project-dir MUST fail (no self-validation!)
+            p_pkt = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "chapterflow.py"), "packet", str(spec), "--out-dir", str(proj / "drafts"), "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p_pkt.returncode, exit_codes.BAD_ARGS)
+            self.assertEqual(json.loads(p_pkt.stdout)["status"], "error")
+
+            # context --out into memory/ (outside drafts/) MUST fail without --allow-canon-write!
+            p_ctx = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "build_context.py"), str(proj), "--out", "memory/setting.md", "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p_ctx.returncode, exit_codes.IO_ERROR)
+            self.assertFalse((proj / "memory" / "setting.md").exists())
+
+    def test_20_init_force_requires_allow_overwrite(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "init_memory.py"), str(Path(td) / "proj"), "--force", "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p.returncode, exit_codes.PERMISSION_DENIED)
+
+    def test_21_promote_and_sync_enforce_persisted_approval_and_hash(self) -> None:
+        from lib.state import save_chapter_state
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td) / "proj"
+            (proj / "drafts").mkdir(parents=True)
+            (proj / "chapters").mkdir(parents=True)
+            vault = Path(td) / "vault"
+            (vault / ".obsidian").mkdir(parents=True)
+            ch = proj / "drafts" / "ch01.md"
+            ch.write_text("# 第1章\n宋明远锁好大门。\n", encoding="utf-8")
+
+            # Unapproved draft -> promote MUST reject!
+            p_unapp = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "promote_chapter.py"), str(proj), str(ch), "--allow-promote", "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p_unapp.returncode, exit_codes.CHECK_FAILED)
+
+            # Approve -> tamper draft -> promote AND sync MUST reject hash mismatch!
+            save_chapter_state(proj, chapter_number=1, new_status="draft_ready", draft_path=ch)
+            save_chapter_state(proj, chapter_number=1, new_status="in_review", draft_path=ch)
+            save_chapter_state(proj, chapter_number=1, new_status="approved", draft_path=ch, approver="author")
+            ch.write_text("# 第1章\n宋明远被篡改后的正文。\n", encoding="utf-8")
+
+            p_tamper = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "promote_chapter.py"), str(proj), str(ch), "--allow-promote", "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p_tamper.returncode, exit_codes.CHECK_FAILED)
+            self.assertIn("hash changed", p_tamper.stdout)
+
+            p_sync = subprocess.run(
+                [
+                    sys.executable, str(SCRIPTS_DIR / "sync_obsidian.py"), str(proj), str(ch),
+                    "--allow-obsidian-write", "--obsidian-vault", str(vault), "--json",
+                ],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(p_sync.returncode, exit_codes.CHECK_FAILED)
+
+    def test_22_tx_partial_needs_recovery_when_rollback_fails(self) -> None:
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            f1 = root / "f1.txt"
+            f2 = root / "f2.txt"
+            f1.write_text("orig-1", encoding="utf-8")
+            f2.write_text("orig-2", encoding="utf-8")
+            real_atomic = atomic_write_text
+            real_replace = os.replace
+            calls = {"n": 0}
+
+            def fail_second(path, content, **kwargs):
+                calls["n"] += 1
+                if calls["n"] == 2:
+                    raise ChapterFlowIOError("OS_WRITE_ERROR", "simulated disk full")
+                return real_atomic(path, content, **kwargs)
+
+            def fail_rollback_only(src, dst):
+                if ".bak-" in str(src):
+                    raise OSError("rollback blocked")
+                return real_replace(src, dst)
+
+            tx = MultiFileTransaction(dry_run=False)
+            tx.add_text(f1, "new-1", base_dir=root)
+            tx.add_text(f2, "new-2", base_dir=root)
+            with mock.patch("lib.atomic_io.atomic_write_text", side_effect=fail_second), mock.patch(
+                "lib.atomic_io.os.replace", side_effect=fail_rollback_only
+            ):
+                res = tx.commit()
+            self.assertEqual(res.status, "partial_needs_recovery")
+            self.assertEqual(res.written_files, ["f1.txt"])
+            self.assertEqual(res.unwritten_files, ["f2.txt"])
+            self.assertTrue(len(res.rollback_errors) >= 1)
+            self.assertTrue(len(res.recovery_paths) >= 1)
+
+    def test_23_obsidian_filename_path_future_filter_and_write_vs_conceive(self) -> None:
+        from lib.obsidian import index_and_query_notes
+
+        with tempfile.TemporaryDirectory() as td:
+            vault = Path(td) / "vault"
+            (vault / ".obsidian").mkdir(parents=True)
+            (vault / "第12章大纲.md").write_text("未来钩子内容", encoding="utf-8")
+            (vault / "大结局").mkdir()
+            (vault / "大结局" / "ch20_真相.md").write_text("终局钩子", encoding="utf-8")
+            (vault / "钩子_ch01_可用.md").write_text("第1章钩子正常内容", encoding="utf-8")
+
+            res = index_and_query_notes(vault, queries=["钩子"], target_chapter=3, mode="write")
+            rels = [n["file"] for n in res["notes"]]
+            self.assertEqual(res["redacted_future_paths"], 2)
+            self.assertEqual(rels, ["钩子_ch01_可用.md"])
+
+    def test_24_argparse_errors_emit_stable_json(self) -> None:
+        p = subprocess.run(
+            [sys.executable, str(SCRIPTS_DIR / "chapterflow.py"), "check", "--unknown-flag-xyz", "--json"],
+            capture_output=True, text=True, encoding="utf-8",
+        )
+        self.assertEqual(p.returncode, exit_codes.BAD_ARGS)
+        payload = json.loads(p.stdout)
+        self.assertEqual(payload["status"], "error")
+        self.assertEqual(payload["exit_code"], exit_codes.BAD_ARGS)
 
 
 if __name__ == "__main__":

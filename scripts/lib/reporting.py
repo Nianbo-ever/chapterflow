@@ -7,6 +7,7 @@ import sys
 from typing import Any
 
 from . import exit_codes
+from .config import ConfigError
 from .encoding import ChapterFlowIOError
 from .permissions import ScopeDeniedError
 from .state import InvalidStateTransitionError
@@ -26,6 +27,8 @@ def emit_output(payload: dict[str, Any], *, as_json: bool = False, text_lines: l
 def map_exception_to_exit_code(exc: BaseException) -> tuple[int, str]:
     if isinstance(exc, ScopeDeniedError):
         return exit_codes.PERMISSION_DENIED, str(exc)
+    if isinstance(exc, ConfigError):
+        return exit_codes.BAD_ARGS, f"CONFIG_ERROR: {exc}"
     if isinstance(exc, ChapterFlowIOError):
         if exc.category == "PERMISSION_DENIED":
             return exit_codes.PERMISSION_DENIED, str(exc)

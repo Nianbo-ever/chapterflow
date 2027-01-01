@@ -15,10 +15,10 @@ idea -> outlined -> brief_ready -> drafting -> draft_ready
 - `published` 仅允许人工外发后手工记录（自动化绝不触发 `external:publish`）；
 - `archived` 为终态，不可再迁出。
 
-合法性校验由 `scripts/chapterflow.py state <current> <target>` 执行（非法迁移返回 `exit=2`）。
+合法性校验与持久化由 `scripts/chapterflow.py state <current> <target>` 执行（非法迁移返回 `exit=2`）。审批与迁移可持久化至 `<PROJECT_DIR>/drafts/.state/chXX_state.json`，记录 `state`、`approvals[]`、`packet_hash` 与 `draft_hash`；`promote` 与 `sync` 默认校验 `approved` 状态及 `draft_hash` 未变更。
 
 ## 2. Run Manifest 规范
-每次执行生成脱敏 Run Manifest JSON（符合 `schemas/run-manifest.schema.json`），记录：
+每次 CLI 运行自动持久化脱敏 Run Manifest JSON（符合 `schemas/run-manifest.schema.json`）至本机系统缓存目录（如 `%LOCALAPPDATA%/ChapterFlow/cache/manifests/`，不写回 `<SKILL_DIR>`；`--dry-run` 不落盘），记录：
 - `run_id`、`mode`、`chapter_range`、`permissions`
 - `state_before` / `state_after`
 - `context_files`（仅存哈希引用 `ref:...`、字符数、内容摘要哈希，**不记录真实路径、书名、正文或私人笔记**）

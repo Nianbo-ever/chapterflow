@@ -115,23 +115,60 @@ def line_mentions_future_chapter(line: str, target_chapter: int) -> bool:
     return False
 
 
-def filter_future_lines(text: str, target_chapter: int, *, allow_target_itself: bool = False) -> tuple[str, int]:
-    """Strip lines that explicitly reference future chapters to prevent leakage across context sources."""
+def path_has_future_chapter(rel_path: str, target_chapter: int) -> bool:
+    """Return True if a relative file path/name explicitly references a chapter >= target_chapter."""
+    if not rel_path or target_chapter <= 0:
+        return False
+    # Check ranges first (e.g. 第10-15章) and single chapter references (第12章 / ch09 / chapter_10).
+    for m in RANGE_RE.finditer(rel_path):
+        lo = chinese_to_int(m.group(1))
+        hi = chinese_to_int(m.group(2))
+        if lo is not None and hi is not None and min(lo, hi) >= target_chapter:
+            return True
+    for m in ANY_CHAPTER_REF_RE.finditer(rel_path):
+        val = chinese_to_int(m.group(1))
+        if val is not None and val >= target_chapter:
+            return True
+    for m in re.finditer(r"(?:^|[_\-\s/\\])(?:ch|chap|chapter|c)[_\-\s]*0*(\d+)(?:\D|$)", rel_path, re.IGNORECASE):
+        val = int(m.group(1))
+        if val >= target_chapter:
+            return True
+    return False
+
+
+def filter_future_lines(
+    text: str,
+    target_chapter: int,
+    *,
+    allow_target_itself: bool = False,
+    mode: str = "write",
+) -> tuple[str, int]:
+    """Structurally strip lines referencing future chapters.
+
+    mode='write': strictly blocks future facts AND future recovery windows >= threshold.
+    mode='conceive': allows explicit planning window headers ('预期回收窗口'/'目标:') to pass through.
+    """
     if not text:
         return "", 0
     kept: list[str] = []
     redacted = 0
     threshold = (target_chapter + 1) if allow_target_itself else target_chapter
     for line in text.splitlines():
-        if re.search(r"预期回收窗口|目标[：:]|回收窗口", line):
+        if mode == "conceive" and re.search(r"预期回收窗口|目标[：:]|回收窗口", line):
             kept.append(line)
             continue
         is_future = False
-        for m in ANY_CHAPTER_REF_RE.finditer(line):
-            val = chinese_to_int(m.group(1))
-            if val is not None and val >= threshold:
+        for m in RANGE_RE.finditer(line):
+            lo = chinese_to_int(m.group(1))
+            if lo is not None and lo >= threshold:
                 is_future = True
                 break
+        if not is_future:
+            for m in ANY_CHAPTER_REF_RE.finditer(line):
+                val = chinese_to_int(m.group(1))
+                if val is not None and val >= threshold:
+                    is_future = True
+                    break
         if is_future:
             redacted += 1
         else:

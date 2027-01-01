@@ -17,7 +17,8 @@
 - 非小说任务（代码、翻译、报告、攻略等）。
 
 ## 2. 结构化任务解析 Schema
-每次请求必须解析为以下 JSON（由 `scripts/chapterflow.py route "<query>" --json` 确定性生成）：
+每次请求必须解析为以下 JSON（由 `scripts/chapterflow.py route "<query>" --json` 确定性生成）。
+Router 输出的权限字段名为 `suggested_permissions`，附带 `authorization_status: "NOT_GRANTED_ADVISORY_ONLY"`——**仅作建议，不代表已授权**。
 ```json
 {
   "deliverable": "idea|outline|chapter|review|rewrite|reference",
@@ -32,7 +33,8 @@
 }
 ```
 
-## 3. 模式冲突优先级
+## 3. 否定与复合意图优先级
+0. 否定约束先行：`不要回写 Obsidian` / `不要定稿` / `不写入` → 对应 `suggested_permissions` 禁止包含写权限；`先别写正文，给我三个方向` → `conceive`；`只润色不改剧情` → 交接 `humanizer-zh`；
 1. 含 `只审/体检/门禁/审计/校对` → `review`
 2. 含 `去AI味/deslop/精修/L1/L2/L3` → `deslop`
 3. 含 `联系上下文/构思下一章/连推N章` → `conceive`

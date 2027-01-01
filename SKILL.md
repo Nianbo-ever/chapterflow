@@ -3,7 +3,7 @@ name: chapterflow
 description: 专用于番茄小说商业连载节奏、明确点名 ChapterFlow、番茄题材包、章节质量门禁（因果/实体/比喻/语言完整性）或授权接入 Obsidian 钩子库的创作与校验 Skill。普通中文小说从零创作优先使用 chinese-novelist；复杂多线 Canon 总控优先使用 novel-control-station；只润色且不改剧情、结构与章末时优先使用 humanizer-zh。不会因泛泛提到小说、续写、润色、玩梗或作者风格而自动触发。
 ---
 
-# ChapterFlow v0.2
+# ChapterFlow v0.2.1
 
 四层架构：**Router**（触发/分权）→ **Orchestrator**（状态机/停点/事务/恢复）→ **Knowledge Packs**（`packs/`）→ **Tools**（`scripts/chapterflow.py` 与 `scripts/lib/`）。
 
@@ -28,7 +28,7 @@ description: 专用于番茄小说商业连载节奏、明确点名 ChapterFlow�
 ```bash
 python <SKILL_DIR>/scripts/chapterflow.py route "<请求>" --json
 python <SKILL_DIR>/scripts/chapterflow.py context <PROJECT_DIR> --chapter <N> --json
-python <SKILL_DIR>/scripts/chapterflow.py check <draft.md> --registry <entity_registry.json> --causal-graph <graph.json> --draft-mode --json
+python <SKILL_DIR>/scripts/chapterflow.py check <draft.md> --registry <entity_registry.json> --causal-graph <graph.json> --brief <brief.json> --draft-mode --json
 ```
 退出码：`0` 成功 / `1` 检查未通过 / `2` 参数错误 / `3` 读写失败 / `4` 权限不足 / `5` 部分完成 / `10` 内部错误。
 
@@ -42,4 +42,5 @@ python <SKILL_DIR>/scripts/chapterflow.py check <draft.md> --registry <entity_re
 ## 5. 按需参考索引
 - [routing.md](references/routing.md) · [permissions.md](references/permissions.md) · [state-machine.md](references/state-machine.md) · [context-budget.md](references/context-budget.md) · [writer-packet.md](references/writer-packet.md)
 - [logic-gates.md](references/logic-gates.md) · [entity-governance.md](references/entity-governance.md) · [metaphor-policy.md](references/metaphor-policy.md) · [language-integrity.md](references/language-integrity.md) · [evaluation.md](references/evaluation.md)
-- 数据口径与限制见 [DATA.md](DATA.md)；旧 `stages/`、`genres/`、`authors/`、`craft/` 路径保留为兼容入口。
+- 数据口径与限制见 [DATA.md](DATA.md)；旧 `stages/`、`genres/`、`authors/`、`craft/` 路径仅保留跳转说明（完整旧示例已移出可加载包至作者本地备份）。
+- `route` 输出的是 `suggested_permissions`（建议，非授权）；`check` 默认 `strict=True`，缺因果图/注册表/Brief 时显式失败。

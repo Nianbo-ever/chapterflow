@@ -1,11 +1,17 @@
-"""Long-running serial simulation: 3 independent arcs × 10 chapters = 30 chapters.
-
-Verifies causal continuity, resource arithmetic conservation, entity budgets,
-knowledge boundaries, future-fact isolation, and writer-packet budgets across 10 chapters.
+"""REAL stateful 3×10 serial simulation (v0.2.1):
+Every chapter has:
+- 2 scenes linked by non-empty causal_edges (plus cross-chapter hook/foreshadow debt tracking)
+- Foreshadowing plant (ch1, ch4) and payoff (ch3, ch8, ch10)
+- Relationship state transitions
+- Verified resource conservation (before + delta = after)
+- Approved new entity additions respecting <= 2/chapter budget
+- Persisted chapter state transitions (idea -> ... -> approved -> promoted) with draft_hash
+- Retrospective future-fact isolation check in strict write mode!
 """
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -17,94 +23,206 @@ sys.path.insert(0, str(SKILL_DIR / "scripts"))
 from lib.context_builder import build_context  # noqa: E402
 from lib.entities import audit_entities  # noqa: E402
 from lib.logic_check import check_causal_graph  # noqa: E402
-from lib.writer_packet import build_writer_packet  # noqa: E402
+from lib.reconcile import reconcile_prose_with_graph  # noqa: E402
+from lib.state import save_chapter_state, verify_approved_chapter  # noqa: E402
+from lib.writer_packet import build_writer_packet, verify_packet_hash  # noqa: E402
 
 
-class TestSerialSimulation(unittest.TestCase):
-    def _simulate_10_chapters(self, arc_name: str, resource_name: str, start_res: int, reg_names: list[str]) -> None:
-        registry = {"entities": [{"canonical_name": n, "aliases": [], "forbidden_variants": []} for n in reg_names]}
+class TestSerialSimulationReal(unittest.TestCase):
+    def _run_arc(self, arc_name: str, resource_name: str, start_res: int, protag: str, loc: str, ally: str) -> None:
+        registry = {
+            "schema_version": "2.0.0",
+            "book_title": arc_name,
+            "entities": [
+                {"entity_id": "char_001", "type": "character", "canonical_name": protag, "aliases": [], "forbidden_variants": [], "status": "approved"},
+                {"entity_id": "char_002", "type": "character", "canonical_name": ally, "aliases": [], "forbidden_variants": [], "status": "approved"},
+                {"entity_id": "loc_001", "type": "location", "canonical_name": loc, "aliases": [], "forbidden_variants": [], "status": "approved"},
+                {"entity_id": "cur_001", "type": "currency", "canonical_name": resource_name, "aliases": [], "forbidden_variants": [], "status": "approved"},
+            ],
+        }
+        new_entities_schedule = {2: "东区仓库", 5: "封条印章", 8: "副站长"}
+        plant_map = {1: "F01_异常编号", 4: "F02_旧钥匙"}
+        payoff_map = {3: "F01_异常编号", 8: "F02_旧钥匙", 10: "F03_总账闭环"}
+        hook_debts: list[str] = []
+        relationship = "警惕试探"
+        foreshadow_ledger: dict[str, str] = {}
+        cur_res = start_res
+
         with tempfile.TemporaryDirectory() as td:
             proj = Path(td) / arc_name
             (proj / "chapters").mkdir(parents=True)
+            (proj / "drafts").mkdir(parents=True)
             (proj / "memory").mkdir(parents=True)
-            summaries = []
-            cur_res = start_res
+            summaries: list[str] = []
+            ledger_rows: list[str] = []
+
             for ch in range(1, 11):
-                delta = -2 if ch % 2 == 1 else 5
-                nxt_res = cur_res + delta
+                s1_delta = -1
+                s2_delta = 3 if ch % 2 == 0 else -1
+                mid_res = cur_res + s1_delta
+                end_res = mid_res + s2_delta
+                new_ent = new_entities_schedule.get(ch)
+                approved_new = [new_ent] if new_ent else []
+                prev_debt = hook_debts.pop(0) if hook_debts else "开书初始异常"
+                new_debt = f"D{ch}_未解异动"
+                hook_debts.append(new_debt)
+
+                if ch == 3:
+                    relationship = "有限互信"
+                elif ch == 7:
+                    relationship = "公开同盟"
+
+                planted = plant_map.get(ch)
+                if planted:
+                    foreshadow_ledger[planted] = f"planted@ch{ch}"
+                paid = payoff_map.get(ch)
+                if paid:
+                    foreshadow_ledger[paid] = f"paid_off@ch{ch}"
+
+                s1_loc = loc
+                s2_loc = new_ent if (new_ent and ch in {2}) else loc
+                edge_type = "pays_off" if paid else ("creates_debt" if planted else "enables")
                 graph = {
                     "schema_version": "2.0.0",
                     "chapter_number": ch,
-                    "scenes": [{
-                        "scene_id": f"c{ch}_s1",
-                        "time": f"Day{ch}-09:00",
-                        "location": reg_names[1],
-                        "participants": [
-                            {"name": reg_names[0], "goal": f"推进第{ch}章任务", "knows": [f"线索{ch-1}"], "does_not_know": [f"真相{ch+3}"], "uses_knowledge": [f"线索{ch-1}"]},
-                            {"name": "值班员", "goal": "执行规则阻力", "knows": ["当前规章"], "does_not_know": ["隐藏证据"], "uses_knowledge": ["当前规章"]},
-                        ],
-                        "preconditions": [f"承接第{ch-1}章结果" if ch > 1 else "开书初始处境"],
-                        "trigger_event": f"第{ch}章触发事件",
-                        "protagonist_action": f"核验并消耗/回收{resource_name}",
-                        "resistance": "值班员按规章阻挠",
-                        "key_choice": "优先保存可验证证据",
-                        "cost_paid": f"{resource_name}变动{delta}",
-                        "direct_consequence": f"获得线索{ch}",
-                        "state_changes": [f"{resource_name} {cur_res}->{nxt_res}"],
-                        "reader_gains": [f"线索{ch}"],
-                        "open_questions": [f"线索{ch}指向何处"],
-                        "resources_before": {resource_name: cur_res},
-                        "resources_delta": {resource_name: delta},
-                        "resources_after": {resource_name: nxt_res},
-                        "counterfactual_check": "删除前置证据则本场推演不成立。",
-                    }],
-                    "causal_edges": [],
+                    "scenes": [
+                        {
+                            "scene_id": f"c{ch}_s1",
+                            "time": f"D{ch}-09:00",
+                            "location": s1_loc,
+                            "participants": [
+                                {"name": protag, "goal": f"回应{prev_debt}", "knows": [f"关系:{relationship}"], "does_not_know": [f"终局秘密{ch+5}"], "uses_knowledge": [f"关系:{relationship}"]},
+                                {"name": ally, "goal": "核对风险", "knows": ["当前规章"], "does_not_know": [f"终局秘密{ch+5}"], "uses_knowledge": ["当前规章"]},
+                            ],
+                            "preconditions": [f"承接{prev_debt}"],
+                            "trigger_event": f"{protag}核查{prev_debt}",
+                            "protagonist_action": f"{protag}动用1份{resource_name}查证异常",
+                            "resistance": f"{ally}担心暴露风险而劝阻",
+                            "key_choice": "继续查证并留存记录",
+                            "cost_paid": f"消耗1份{resource_name}",
+                            "direct_consequence": f"获得推进线索，余量变为{mid_res}",
+                            "state_changes": [f"{resource_name} {cur_res}->{mid_res}", f"关系:{relationship}"],
+                            "reader_gains": [f"偿还{prev_debt}"],
+                            "open_questions": [new_debt],
+                            "resources_before": {resource_name: cur_res},
+                            "resources_delta": {resource_name: s1_delta},
+                            "resources_after": {resource_name: mid_res},
+                            "counterfactual_check": "若不消耗资源核查则无法揭开下一场。",
+                        },
+                        {
+                            "scene_id": f"c{ch}_s2",
+                            "time": f"D{ch}-10:30",
+                            "location": s2_loc,
+                            "participants": [
+                                {"name": protag, "goal": f"处理{new_debt}", "knows": [f"线索{ch}"], "does_not_know": [f"终局秘密{ch+5}"], "uses_knowledge": [f"线索{ch}"]},
+                                {"name": ally, "goal": "协同善后", "knows": ["当前规章"], "does_not_know": [f"终局秘密{ch+5}"], "uses_knowledge": ["当前规章"]},
+                            ],
+                            "preconditions": [f"第一场确认{resource_name}余量{mid_res}"],
+                            "trigger_event": f"{protag}在{s2_loc}遇见新线索{('('+new_ent+')') if new_ent else ''}",
+                            "protagonist_action": f"{protag}与{ally}结算变动，{resource_name}变动{s2_delta}",
+                            "resistance": "外部盘查倒计时逼近",
+                            "key_choice": f"记下{new_debt}并撤离",
+                            "cost_paid": f"承担{new_debt}",
+                            "direct_consequence": f"最终{resource_name}余量为{end_res}",
+                            "state_changes": [f"{resource_name} {mid_res}->{end_res}", f"伏笔:{paid or planted or '推进'}"],
+                            "reader_gains": [f"新钩子:{new_debt}"],
+                            "open_questions": [new_debt],
+                            "resources_before": {resource_name: mid_res},
+                            "resources_delta": {resource_name: s2_delta},
+                            "resources_after": {resource_name: end_res},
+                            "counterfactual_check": "若跳过第二场则钩子债务无法建立。",
+                        },
+                    ],
+                    "causal_edges": [
+                        {"from": f"c{ch}_s1", "to": f"c{ch}_s2", "type": edge_type, "reason": f"第一场查证结果直接触发第二场{edge_type}"},
+                    ],
                 }
+                self.assertGreater(len(graph["causal_edges"]), 0)
                 lrep = check_causal_graph(graph, target_chapter=ch)
                 self.assertEqual(lrep["blocking_count"], 0, f"{arc_name} ch{ch}: {lrep}")
 
-                prose = f"# 第{ch}章 推进\n\n{reg_names[0]}来到{reg_names[1]}核对{resource_name}，确认余量为{nxt_res}。\n\n值班员记录下这次变动，没有再阻拦。\n"
-                erep = audit_entities(prose, registry=registry, max_new_named=2)
-                self.assertEqual(erep["blocking_count"], 0)
+                new_ent_line = f"{protag}在{new_ent}核验了一遍。" if new_ent else ""
+                prose = (
+                    f"# 第{ch}章 推进\n\n"
+                    f"{protag}与{ally}核查{prev_debt}，{protag}动用1份{resource_name}查证异常，确认余量变为{mid_res}。\n\n"
+                    f"{new_ent_line}{protag}和{ally}继续结算，最终{resource_name}余量为{end_res}，留下{new_debt}。\n"
+                )
+                draft_file = proj / "drafts" / f"ch{ch:02d}.md"
+                draft_file.write_text(prose, encoding="utf-8")
+
+                erep = audit_entities(prose, registry=registry, approved_new_names=approved_new, max_new_named=2)
+                self.assertEqual(erep["blocking_count"], 0, f"{arc_name} ch{ch}: {erep}")
                 self.assertFalse(erep["budget_exceeded"])
+
+                reg_names = {e["canonical_name"] for e in registry["entities"]} | set(approved_new)
+                rrep = reconcile_prose_with_graph(prose, graph, registry_names=reg_names)
+                self.assertEqual(rrep["blocking_count"], 0, f"{arc_name} ch{ch}: {rrep}")
 
                 pkt = build_writer_packet(
                     chapter_number=ch, chapter_function="推进", platform="tomato",
                     target_words=2000, count_mode="pure_words",
-                    scene_contracts=[{
-                        "scene_id": f"c{ch}_s1", "time": f"Day{ch}-09:00", "location": reg_names[1],
-                        "goal": "核验", "obstacle": "阻挠", "choice": "留证",
-                        "cost": f"{delta}", "state_change": f"{cur_res}->{nxt_res}",
-                    }],
-                    causal_edges=[],
-                    characters=[{"name": reg_names[0], "desire": "查明", "does_not_know": [f"真相{ch+3}"], "voice": "克制"}],
-                    world_state={"time": f"Day{ch}-09:00", "location": reg_names[1], "resources": {resource_name: cur_res}},
-                    registered_entities=reg_names,
-                    new_entity_budget={"max_total": 2, "max_major": 1, "approved_names": []},
+                    scene_contracts=[
+                        {"scene_id": f"c{ch}_s1", "time": f"D{ch}-09:00", "location": s1_loc, "goal": "核查", "obstacle": "劝阻", "choice": "查证", "cost": "-1", "state_change": f"{cur_res}->{mid_res}"},
+                        {"scene_id": f"c{ch}_s2", "time": f"D{ch}-10:30", "location": s2_loc, "goal": "结算", "obstacle": "倒计时", "choice": "记账", "cost": new_debt, "state_change": f"{mid_res}->{end_res}"},
+                    ],
+                    causal_edges=graph["causal_edges"],
+                    characters=[{"name": protag, "desire": "查证", "does_not_know": [f"终局秘密{ch+5}"], "voice": "克制"}],
+                    world_state={"time": f"D{ch}-09:00", "location": loc, "resources": {resource_name: cur_res}, "promises": list(hook_debts)},
+                    registered_entities=sorted(reg_names),
+                    new_entity_budget={"max_total": 2, "max_major": 1, "approved_names": approved_new},
                     metaphor_budget={"max_explicit": 2, "forbidden_domains": ["abyss"]},
                     language_integrity_rules=["句子完整"],
                     source_refs=[{"id": f"src_{ch}", "chapter_range": [max(1, ch - 1), ch], "hash": "0000aaaa"}],
                     write_permissions=["draft:write"],
                 )
-                self.assertLessEqual(pkt["rendered_markdown_chars"], 6500)
+                self.assertTrue(verify_packet_hash(pkt))
+
+                # Persist state machine progression: draft_ready -> in_review -> approved -> promoted.
+                save_chapter_state(proj, chapter_number=ch, new_status="draft_ready", packet_hash=pkt["packet_hash"], draft_path=draft_file)
+                save_chapter_state(proj, chapter_number=ch, new_status="in_review", draft_path=draft_file)
+                save_chapter_state(proj, chapter_number=ch, new_status="approved", draft_path=draft_file, approver="test_author")
+                verify_approved_chapter(proj, ch, draft_file, expected_packet_hash=pkt["packet_hash"])
+                save_chapter_state(proj, chapter_number=ch, new_status="promoted", draft_path=draft_file)
+
+                # Promote approved new entity into registry for subsequent chapters.
+                if new_ent:
+                    registry["entities"].append({
+                        "entity_id": f"ent_{ch:03d}", "type": "location" if ch == 2 else "term",
+                        "canonical_name": new_ent, "aliases": [], "forbidden_variants": [], "status": "approved",
+                    })
 
                 (proj / "chapters" / f"ch{ch:02d}.md").write_text(prose, encoding="utf-8")
-                summaries.append(f"### 第 {ch} 章\n确认{resource_name}余量{nxt_res}。")
+                summaries.append(f"### 第 {ch} 章\n关系：{relationship}；{resource_name}：{cur_res}->{end_res}；偿还：{prev_debt}；新债：{new_debt}。")
                 (proj / "memory" / "summaries.md").write_text("\n".join(summaries) + "\n", encoding="utf-8")
-                cur_res = nxt_res
+                if planted:
+                    ledger_rows.append(f"| F{ch:02d} | 第{ch}章 | {planted} | 跨章阳谋 | 未回收 | 第{ch+3}–{ch+5}章 |")
+                (proj / "memory" / "ledger.md").write_text(
+                    "## 2. 伏笔台账\n| 编号 | 埋设章节 | 内容 | 层次 | 状态 | 预期回收窗口 |\n|---|---|---|---|---|---|\n"
+                    + "\n".join(ledger_rows) + "\n",
+                    encoding="utf-8",
+                )
+                cur_res = end_res
 
-            # Verify retrospective context isolation at chapter 4 never sees chapters >= 4!
-            ctx_ch4 = build_context(proj, target_chapter=4, dry_run=True)
-            self.assertEqual([e["chapter"] for e in ctx_ch4["recent_summaries"]], [1, 2, 3])
+            # Verify foreshadowing payoff progression & relationship evolution occurred.
+            self.assertEqual(relationship, "公开同盟")
+            self.assertTrue(any("paid_off" in v for v in foreshadow_ledger.values()))
+            self.assertEqual(len(registry["entities"]), 7)
 
-    def test_group_a_cyber_mystery_10_chapters(self) -> None:
-        self._simulate_10_chapters("cyber_arc", "配额券", 20, ["宋明远", "七号水站", "配额券"])
+            # Verify strict write-mode future isolation at chapter 3 hides ch >= 3 foreshadowing AND future recovery windows!
+            ctx_w3 = build_context(proj, target_chapter=3, mode="write", dry_run=True)
+            self.assertEqual([e["chapter"] for e in ctx_w3["recent_summaries"]], [1, 2])
+            self.assertEqual(ctx_w3["ledger"]["foreshadowing_alerts"], [])  # F01 window starts ch4 > ch3 -> hidden in write mode!
+            ctx_c3 = build_context(proj, target_chapter=3, mode="conceive", dry_run=True)
+            self.assertEqual([a["id"] for a in ctx_c3["ledger"]["foreshadowing_alerts"]], ["F01"])  # visible in conceive mode!
 
-    def test_group_b_apocalypse_ledger_10_chapters(self) -> None:
-        self._simulate_10_chapters("apoc_arc", "滤芯", 15, ["许文川", "东墙维修棚", "滤芯"])
+    def test_group_a_cyber(self) -> None:
+        self._run_arc("cyber_real", "配额券", 20, "宋明远", "七号水站", "值班员")
 
-    def test_group_c_rules_investigation_10_chapters(self) -> None:
-        self._simulate_10_chapters("rules_arc", "通行证", 12, ["林致远", "旧档案室", "通行证"])
+    def test_group_b_apocalypse(self) -> None:
+        self._run_arc("apoc_real", "滤芯", 15, "许文川", "东墙维修棚", "巡检员")
+
+    def test_group_c_rules(self) -> None:
+        self._run_arc("rules_real", "通行证", 12, "林致远", "旧档案室", "记录员")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,47 @@
+{
+  "schema_version": "2.1.0",
+  "chapter_number": 1,
+  "chapter_function": "线索",
+  "emotional_debt": "夜班背锅风险与不信任感",
+  "payoff_plan": "当场用旧机械表与纸质底单证伪电子记录，留下湿手印新悬念",
+  "causal_graph_ref": "examples/synthetic-demo/ch01_causal_graph.json",
+  "knowledge_boundaries": {
+    "宋明远": [
+      "不知谁冒用了备用工牌"
+    ],
+    "值班员": [
+      "不知纸质底单还在柜底"
+    ]
+  },
+  "state_changes": [
+    "宋明远水票 5 -> 4",
+    "留存底单复印件"
+  ],
+  "allowed_new_entities": {
+    "max_total": 0,
+    "max_major": 0,
+    "approved_names": []
+  },
+  "metaphor_budget": {
+    "max_explicit": 1,
+    "forbidden_domains": [
+      "abyss",
+      "fire_weather"
+    ],
+    "whitelist": []
+  },
+  "immutable_facts": [
+    "昨夜总闸已锁",
+    "机械表读数未动"
+  ],
+  "end_hook": {
+    "type": "anomaly_detail",
+    "specificity": "复印机吐出的底单背面出现湿漉漉拇指印",
+    "stake": "证明有人刚接触过纸质底单",
+    "info_gap": "是谁留下的手印",
+    "fairness": true,
+    "payoff_difficulty": "low",
+    "freshness": "物理痕迹反差",
+    "next_chapter_payoff_300": "核查值班台手套与湿渍来源"
+  }
+}

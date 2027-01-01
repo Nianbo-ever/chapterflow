@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Iterable
 
+from .config import load_defaults
+
 ALL_SCOPES: tuple[str, ...] = (
     "context:chat",
     "context:project:read",
@@ -17,21 +19,18 @@ ALL_SCOPES: tuple[str, ...] = (
     "external:publish",
 )
 
-DEFAULT_ALLOWED_SCOPES: frozenset[str] = frozenset({
-    "context:chat",
-    "context:project:read",
-    "draft:write",
-    "project:memory:propose",
-})
 
-# Never allowed unless explicitly granted (and external:publish is never auto-granted).
-DEFAULT_DENIED_SCOPES: frozenset[str] = frozenset({
-    "context:obsidian:read",
-    "project:memory:write",
-    "chapter:promote",
-    "obsidian:write",
-    "external:publish",
-})
+def default_allowed_scopes() -> frozenset[str]:
+    return frozenset(load_defaults()["permissions_default_allow"])
+
+
+def default_denied_scopes() -> frozenset[str]:
+    return frozenset(load_defaults()["permissions_default_deny"])
+
+
+# Compatibility constants loaded strictly from config/defaults.json (single source of truth).
+DEFAULT_ALLOWED_SCOPES: frozenset[str] = default_allowed_scopes()
+DEFAULT_DENIED_SCOPES: frozenset[str] = default_denied_scopes()
 
 
 class ScopeDeniedError(PermissionError):

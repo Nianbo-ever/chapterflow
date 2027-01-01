@@ -176,7 +176,7 @@ def _parse_summaries(path: Path, target_chapter: int) -> tuple[dict[str, Any], i
     }, bytes_read, redacted_total
 
 
-def _parse_ledger(path: Path, target_chapter: int) -> tuple[dict[str, Any], int, int]:
+def _parse_ledger(path: Path, target_chapter: int, *, mode: str = "conceive") -> tuple[dict[str, Any], int, int]:
     raw = read_text_strict(path)
     bytes_read = len(raw.encode("utf-8"))
     redacted = 0
@@ -231,6 +231,10 @@ def _parse_ledger(path: Path, target_chapter: int) -> tuple[dict[str, Any], int,
                 continue
             age = (target_chapter - planted_ch) if planted_ch is not None else None
             win_rng = parse_chapter_range(window) if window else None
+            # In strict write mode, do NOT reveal unreached future recovery windows!
+            if mode == "write" and win_rng is not None and win_rng[0] > target_chapter:
+                redacted += 1
+                continue
             urgency = "常规挂账"
             if win_rng is not None:
                 ws, we = win_rng
@@ -269,7 +273,7 @@ def _parse_ledger(path: Path, target_chapter: int) -> tuple[dict[str, Any], int,
     }, bytes_read, redacted
 
 
-def _parse_wna_future_safe(vault_dir: Path, target_chapter: int) -> tuple[dict[str, Any] | None, int, int]:
+def _parse_wna_future_safe(vault_dir: Path, target_chapter: int, *, mode: str = "conceive") -> tuple[dict[str, Any] | None, int, int]:
     """Read WebNovel Assistant data.json strictly filtering out future foreshadowing/timeline nodes."""
     data_path = vault_dir / ".obsidian" / "plugins" / "web-novel-assistant" / "data.json"
     if not data_path.is_file():
@@ -339,8 +343,7 @@ def _parse_wna_future_safe(vault_dir: Path, target_chapter: int) -> tuple[dict[s
         target_label = ""
         if isinstance(rec, dict):
             sc = rec.get("startChapter")
-            if isinstance(sc, int) and sc > target_chapter and planted_ch is None:
-                # Without confirmed earlier planting chapter, suppress spoiler description mentioning future chapters!
+            if isinstance(sc, int) and sc > target_chapter and (planted_ch is None or mode == "write"):
                 redacted += 1
                 continue
             if isinstance(sc, int):
@@ -390,11 +393,14 @@ def build_context(
     count: int = 1,
     recent_k: int = 5,
     budget_chars: int = 14000,
+    mode: str = "conceive",
     permissions: PermissionSet | None = None,
     explicit_obsidian_vault: str | None = None,
     obsidian_queries: list[str] | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
+    if mode not in {"conceive", "write"}:
+        raise ValueError(f"invalid context mode '{mode}', expected 'conceive' or 'write'")
     t0 = time.perf_counter()
     perms = permissions or PermissionSet.default()
     perms.require("context:project:read", "reading project directory requires context:project:read")
@@ -454,7 +460,10 @@ def build_context(
         ppath, psrc = all_chapters[prev_ch]
         raw_prev = read_text_strict(ppath)
         bytes_read += len(raw_prev.encode("utf-8"))
-        prev_anchor = _extract_tail_anchor(raw_prev, ppath.stem, ppath.relative_to(project_root).as_posix(), psrc)
+        # Filter any accidental future-chapter spoilers embedded in previous chapter anchor.
+        raw_prev_clean, red_anc = filter_future_lines(raw_prev, resolved_target, mode=mode)
+        redacted_future_lines += red_anc
+        prev_anchor = _extract_tail_anchor(raw_prev_clean, ppath.stem, ppath.relative_to(project_root).as_posix(), psrc)
         try:
             st = ppath.stat()
             ck = str(prev_ch)
@@ -499,22 +508,22 @@ def build_context(
         reject_symlink_path(setting_path, base_dir=project_root)
         raw_set = read_text_strict(setting_path)
         bytes_read += len(raw_set.encode("utf-8"))
-        clean_set, red = filter_future_lines(raw_set, resolved_target)
+        clean_set, red = filter_future_lines(raw_set, resolved_target, mode=mode)
         redacted_future_lines += red
         setting_excerpt = _truncate(clean_set, 2200)
 
     ledger_info: dict[str, Any] = {"character_status": "", "foreshadowing_alerts": [], "cooldown_lines": [], "cooldown_policy": "risk_hint_only"}
     if ledger_path.is_file():
         reject_symlink_path(ledger_path, base_dir=project_root)
-        l_info, br, red = _parse_ledger(ledger_path, resolved_target)
+        l_info, br, red = _parse_ledger(ledger_path, resolved_target, mode=mode)
         ledger_info = l_info
         bytes_read += br
         redacted_future_lines += red
 
-    # Outline window (only <= resolved_target + count + 1, with future spoiler lines stripped? No, outline is planned window for target).
-    outline_window: list[dict[str, str]] = []
+    # Outline window: 'conceive' may see planned window (marked future_plan_allowed), 'write' strictly blocks future outline chapters!
+    outline_window: list[dict[str, Any]] = []
     outline_dir = project_root / "outline"
-    if outline_dir.is_dir():
+    if outline_dir.is_dir() and mode == "conceive":
         reject_symlink_path(outline_dir, base_dir=project_root)
         win = set(range(max(1, resolved_target - 1), resolved_target + count + 1))
         for fpath in sorted(outline_dir.rglob("*")):
@@ -532,13 +541,13 @@ def build_context(
                     continue
                 rng = parse_chapter_range(sec_s.splitlines()[0])
                 if rng and any(rng[0] <= c <= rng[1] for c in win):
-                    # Filter far-future spoilers beyond planned window.
-                    filtered_sec, red = filter_future_lines(sec_s, resolved_target + count + 1, allow_target_itself=True)
+                    filtered_sec, red = filter_future_lines(sec_s, resolved_target + count + 1, allow_target_itself=True, mode="conceive")
                     redacted_future_lines += red
                     matched.append(_truncate(filtered_sec, 650))
             if matched:
                 outline_window.append({
                     "file": fpath.relative_to(project_root).as_posix(),
+                    "is_future_plan": True,
                     "excerpt": "\n\n".join(matched[:4]),
                 })
 
@@ -555,15 +564,17 @@ def build_context(
             vault_dir,
             queries=obsidian_queries or [],
             target_chapter=resolved_target,
+            mode=mode,
             max_body_reads=8,
         )
-        wna, wna_bytes, wna_red = _parse_wna_future_safe(vault_dir, resolved_target)
+        wna, wna_bytes, wna_red = _parse_wna_future_safe(vault_dir, resolved_target, mode=mode)
         scanned_files += obs_scan["scanned_files"]
         bytes_read += obs_scan["bytes_read"] + wna_bytes
-        redacted_future_lines += obs_scan["redacted_future_lines"] + wna_red
+        redacted_future_lines += obs_scan["redacted_future_lines"] + obs_scan["redacted_future_paths"] + wna_red
         obsidian_info = {
             "scanned_notes": obs_scan["scanned_files"],
             "body_reads": obs_scan["body_reads"],
+            "redacted_future_paths": obs_scan["redacted_future_paths"],
             "notes": obs_scan["notes"],
             "webnovel_assistant": wna,
         }
@@ -584,13 +595,14 @@ def build_context(
         _save_incremental_index(index_cache_path, index_data, dry_run=dry_run)
 
     has_std = any(p.is_file() for p in (setting_path, ledger_path, summaries_path))
-    mode = "standard_memory" if has_std else ("cold_start_prose_only" if all_chapters else "fresh_project_no_context")
+    ctx_mode = "standard_memory" if has_std else ("cold_start_prose_only" if all_chapters else "fresh_project_no_context")
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
     packet: dict[str, Any] = {
-        "schema_version": "2.0.0",
+        "schema_version": "2.1.0",
         "project_ref": anonymize_label(str(project_root)),
-        "memory_mode": mode,
+        "context_mode": mode,
+        "memory_mode": ctx_mode,
         "latest_detected_chapter": latest_ch,
         "target_chapter": resolved_target,
         "conceive_count": count,
@@ -699,10 +711,25 @@ def render_context_markdown(packet: dict[str, Any]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def write_context_output(out_arg: str, project_root: Path, content: str, *, dry_run: bool = False) -> dict[str, Any]:
-    """Write context output strictly inside project_root."""
-    target = Path(out_arg)
-    if not target.is_absolute():
-        target = project_root / target
-    safe_target = ensure_within_base(target, project_root, reject_symlinks=True)
-    return atomic_write_text(safe_target, content, base_dir=project_root, backup=True, dry_run=dry_run)
+def write_context_output(
+    out_arg: str,
+    project_root: Path,
+    content: str,
+    *,
+    allow_canon_write: bool = False,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Write context output strictly inside project_root/drafts/ by default.
+
+    Writing outside drafts/ (e.g. Canon dirs) requires explicit allow_canon_write=True.
+    """
+    base_root = project_root.resolve()
+    drafts_dir = ensure_within_base(base_root / "drafts", base_root, reject_symlinks=True)
+    raw = Path(out_arg)
+    target = raw if raw.is_absolute() else (base_root / raw)
+    if allow_canon_write:
+        safe_target = ensure_within_base(target, base_root, reject_symlinks=True)
+        return atomic_write_text(safe_target, content, base_dir=base_root, backup=True, dry_run=dry_run)
+    # Default: must stay inside project_root/drafts/!
+    safe_target = ensure_within_base(target, drafts_dir, reject_symlinks=True)
+    return atomic_write_text(safe_target, content, base_dir=drafts_dir, backup=True, dry_run=dry_run)

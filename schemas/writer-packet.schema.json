@@ -10,7 +10,7 @@
     "write_permissions", "packet_hash"
   ],
   "properties": {
-    "schema_version": { "type": "string", "const": "2.0.0" },
+    "schema_version": { "type": "string", "enum": ["2.0.0", "2.1.0"] },
     "chapter_number": { "type": "integer", "minimum": 1, "maximum": 20000 },
     "chapter_function": { "type": "string", "minLength": 1 },
     "platform": { "type": "string", "enum": ["tomato", "qidian", "jjwxc"] },

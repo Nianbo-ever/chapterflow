@@ -1,5 +1,5 @@
 {
-  "schema_version": "2.0.0",
+  "schema_version": "2.1.0",
   "chapter_number": 1,
   "chapter_function": "线索",
   "platform": "tomato",
@@ -89,6 +89,6 @@
     "draft:write"
   ],
   "isolation_note": "If host supports isolated subagents, pass ONLY this packet + modes/write.md. Otherwise treat as soft isolation.",
-  "packet_hash": "bb7cd82f10059093",
-  "rendered_markdown_chars": 967
+  "rendered_markdown_chars": 959,
+  "packet_hash": "0fdf2f0b0e3dae59"
 }

@@ -1,6 +1,6 @@
 # Writer Packet · 第 1 章（线索）
 
-- **Packet Hash**：`bb7cd82f10059093`
+- **Packet Hash**：`0fdf2f0b0e3dae59`
 - **平台与字数口径**：`tomato` / 目标 `400`（`pure_words`；初稿允许至 `460`）
 - **写入权限**：`draft:write`
 - **隔离说明**：If host supports isolated subagents, pass ONLY this packet + modes/write.md. Otherwise treat as soft isolation.
@@ -30,7 +30,7 @@
 - **本章允许新增实体预算**：{"max_total": 0, "max_major": 0, "approved_names": []}
 
 ## 5. 比喻预算与禁用来源域
-- **显性比喻上限**：1（禁相邻段落连用；禁用来源域：abyss, fire_weather）
+- **显性比喻上限**：1（禁用来源域：abyss, fire_weather）
 
 ## 6. 语言完整性硬要求
 - 段落可短但句子必须主谓宾完整

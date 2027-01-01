@@ -16,6 +16,7 @@ from lib import exit_codes  # noqa: E402
 from lib.atomic_io import MultiFileTransaction, reject_symlink_path  # noqa: E402
 from lib.config import TEMPLATES_DIR  # noqa: E402
 from lib.encoding import configure_utf8_io, read_text_strict  # noqa: E402
+from lib.permissions import PermissionSet  # noqa: E402
 from lib.reporting import emit_error, emit_output, map_exception_to_exit_code  # noqa: E402
 
 MEMORY_FILES = {
@@ -34,10 +35,14 @@ def main() -> int:
     parser.add_argument("--author", default=None)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--allow-overwrite", action="store_true", help="配合 --force 显式授予 project:memory:write 权限")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
 
     try:
+        if args.force:
+            perms = PermissionSet.from_grants(["project:memory:write"] if args.allow_overwrite else [])
+            perms.require("project:memory:write", "init --force requires explicit --allow-overwrite authorization")
         raw_root = Path(args.project_dir)
         reject_symlink_path(raw_root)
         root = raw_root.resolve()

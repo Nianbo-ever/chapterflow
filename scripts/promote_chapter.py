@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
-"""ChapterFlow v0.2 safe chapter promotion (requires explicit scopes, atomic multi-file commit)."""
+"""ChapterFlow v0.2.1 safe chapter promotion.
+
+Security closure:
+- Requires `--allow-promote` (chapter:promote + project:memory:write).
+- Validates draft AND report paths stay strictly inside project_root (rejects symlinks).
+- Verifies persisted chapter state is `approved` AND `draft_hash` matches current draft file
+  (and `packet_hash` matches if supplied).
+- Reports PARTIAL (exit 5) with written/unwritten/recovery paths if rollback cannot complete.
+- Emits stable JSON errors even on invalid CLI arguments.
+"""
 
 from __future__ import annotations
 
@@ -19,7 +28,13 @@ from lib.encoding import configure_utf8_io, read_text_strict  # noqa: E402
 from lib.metrics import extract_prose_paragraphs  # noqa: E402
 from lib.permissions import PermissionSet, ScopeDeniedError  # noqa: E402
 from lib.reporting import emit_error, emit_output, map_exception_to_exit_code  # noqa: E402
+from lib.state import InvalidStateTransitionError, save_chapter_state, verify_approved_chapter  # noqa: E402
 from sync_obsidian import parse_six_line_memory  # noqa: E402
+
+
+class JsonFriendlyParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        raise ValueError(message)
 
 
 def _clean_title(raw_title: str, ch_num: int) -> str:
@@ -29,21 +44,23 @@ def _clean_title(raw_title: str, ch_num: int) -> str:
 
 def main() -> int:
     configure_utf8_io()
-    parser = argparse.ArgumentParser(description="ChapterFlow v0.2 定稿安全转正脚本")
+    as_json = "--json" in sys.argv
+    parser = JsonFriendlyParser(description="ChapterFlow v0.2.1 定稿安全转正脚本")
     parser.add_argument("project_dir")
     parser.add_argument("draft_file")
     parser.add_argument("--chapter", type=int, default=None)
     parser.add_argument("--report", default=None)
-    parser.add_argument("--allow-promote", action="store_true", help="显式授予 chapter:promote 与 project:memory:write 权限")
-    parser.add_argument("--dry-run", action="store_true", help="零副作用预演")
-    parser.add_argument("--force", action="store_true", help="允许覆盖已有同名定稿")
+    parser.add_argument("--packet-hash", default=None)
+    parser.add_argument("--allow-promote", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--force", action="store_true")
     parser.add_argument("--json", action="store_true")
-    args = parser.parse_args()
 
     try:
+        args = parser.parse_args()
         grants = ["chapter:promote", "project:memory:write"] if args.allow_promote else []
         perms = PermissionSet.from_grants(grants)
-        perms.require("chapter:promote", "pass --allow-promote after author confirmation")
+        perms.require("chapter:promote", "pass --allow-promote after author approval")
         perms.require("project:memory:write", "pass --allow-promote to update project memory files")
 
         root = Path(args.project_dir)
@@ -60,18 +77,29 @@ def main() -> int:
         validate_chapter_num(ch_num)
         assert ch_num is not None
 
+        # P1.4: Verify persisted approved state and unchanged draft/packet hash!
+        state_rec = verify_approved_chapter(root, ch_num, draft_path, expected_packet_hash=args.packet_hash)
+
         dest_path = ensure_within_base(root / "chapters" / draft_path.name, root, reject_symlinks=True)
         if dest_path.exists() and dest_path != draft_path and not args.force:
             return emit_error(
                 exit_codes.CHECK_FAILED,
                 f"target finalized chapter already exists (refusing overwrite without --force): {dest_path.name}",
-                as_json=args.json,
+                as_json=as_json,
             )
 
-        report_path = Path(args.report) if args.report else draft_path.with_name(f"{draft_path.stem}_report.md")
-        if not report_path.is_absolute():
-            report_path = root / report_path
-        inc = parse_six_line_memory(read_text_strict(report_path)) if report_path.is_file() else {
+        # P1.1: Strictly validate report path inside project_root!
+        if args.report:
+            report_path = ensure_within_base(Path(args.report), root, reject_symlinks=True)
+            report_raw = read_text_strict(report_path)
+        else:
+            cand = draft_path.with_name(f"{draft_path.stem}_report.md")
+            if cand.exists():
+                report_path = ensure_within_base(cand, root, reject_symlinks=True)
+                report_raw = read_text_strict(report_path)
+            else:
+                report_raw = ""
+        inc = parse_six_line_memory(report_raw) if report_raw else {
             "events": "", "character_changes": "", "new_terms": "", "foreshadowing": "", "cooldown": "", "next_hook": "",
         }
 
@@ -85,7 +113,8 @@ def main() -> int:
 
         summaries_path = root / "memory" / "summaries.md"
         if summaries_path.is_file():
-            orig_sum = read_text_strict(summaries_path)
+            safe_sum = ensure_within_base(summaries_path, root, reject_symlinks=True)
+            orig_sum = read_text_strict(safe_sum)
             entry = (
                 f"### 第 {ch_num} 章 · {short_title}\n"
                 f"- **核心推进**：{inc['events'] or '（定稿入库）'}\n"
@@ -100,30 +129,19 @@ def main() -> int:
                 "```\n"
             )
             if re.search(r"##\s*上一章断章原文锚点[^\n]*\n.*?(?=\n---|\n##\s|$)", orig_sum, flags=re.DOTALL):
-                new_sum = re.sub(
-                    r"##\s*上一章断章原文锚点[^\n]*\n.*?(?=\n---|\n##\s|$)",
-                    lambda _: anchor.rstrip(),
-                    orig_sum,
-                    count=1,
-                    flags=re.DOTALL,
-                )
+                new_sum = re.sub(r"##\s*上一章断章原文锚点[^\n]*\n.*?(?=\n---|\n##\s|$)", lambda _: anchor.rstrip(), orig_sum, count=1, flags=re.DOTALL)
             else:
                 new_sum = anchor + "\n---\n\n" + orig_sum
             if not re.search(rf"(?m)^###\s*第\s*{ch_num}\s*章\b", new_sum):
                 new_sum = new_sum.rstrip() + "\n\n" + entry
             elif args.force:
-                new_sum = re.sub(
-                    rf"(?m)^###\s*第\s*{ch_num}\s*章\b.*?(?=\n###\s|\Z)",
-                    lambda _: entry.rstrip(),
-                    new_sum,
-                    count=1,
-                    flags=re.DOTALL,
-                )
-            tx.add_text(summaries_path, new_sum.rstrip() + "\n", base_dir=root)
+                new_sum = re.sub(rf"(?m)^###\s*第\s*{ch_num}\s*章\b.*?(?=\n###\s|\Z)", lambda _: entry.rstrip(), new_sum, count=1, flags=re.DOTALL)
+            tx.add_text(safe_sum, new_sum.rstrip() + "\n", base_dir=root)
 
         ledger_path = root / "memory" / "ledger.md"
         if ledger_path.is_file() and inc["cooldown"] and inc["cooldown"] not in {"无", "暂无"}:
-            orig_led = read_text_strict(ledger_path)
+            safe_led = ensure_within_base(ledger_path, root, reject_symlinks=True)
+            orig_led = read_text_strict(safe_led)
             marker = f"### 第 {ch_num} 章入库提案备忘"
             if marker not in orig_led:
                 note = (
@@ -133,32 +151,46 @@ def main() -> int:
                     f"- **新实体候选（需人工批准后才入 registry）**：{inc['new_terms'] or '无'}\n"
                     f"- **重复风险提示**：{inc['cooldown']}\n"
                 )
-                tx.add_text(ledger_path, orig_led.rstrip() + note, base_dir=root)
+                tx.add_text(safe_led, orig_led.rstrip() + note, base_dir=root)
 
         tx_res = tx.commit(keep_backups=False)
         if tx_res.status == "preflight_failed":
-            return emit_error(exit_codes.IO_ERROR, f"preflight failed: {tx_res.failed}", as_json=args.json)
-        if tx_res.status == "partial_rolled_back":
-            return emit_error(exit_codes.PARTIAL, f"partial write rolled back: {tx_res.failed}", as_json=args.json)
+            return emit_error(exit_codes.IO_ERROR, f"preflight failed: {tx_res.failed}", as_json=as_json)
+        if tx_res.status in {"partial_rolled_back", "partial_needs_recovery"}:
+            payload = {
+                "status": "PARTIAL",
+                "exit_code": exit_codes.PARTIAL,
+                "exit_name": "PARTIAL",
+                "tx_status": tx_res.status,
+                "written_files": tx_res.written_files,
+                "unwritten_files": tx_res.unwritten_files,
+                "failed": tx_res.failed,
+                "rollback_errors": tx_res.rollback_errors,
+                "recovery_paths": tx_res.recovery_paths,
+            }
+            emit_output(payload, as_json=as_json, text_lines=[f"[PARTIAL] {tx_res.status} written={tx_res.written_files} unwritten={tx_res.unwritten_files}"])
+            return exit_codes.PARTIAL
+
+        if not args.dry_run and state_rec.get("status") == "approved":
+            save_chapter_state(root, chapter_number=ch_num, new_status="promoted", draft_path=draft_path, note="promoted via promote_chapter.py")
 
         payload = {
             "status": tx_res.status,
             "chapter": ch_num,
             "title": short_title,
-            "applied": tx_res.applied,
+            "written_files": tx_res.written_files,
+            "unwritten_files": tx_res.unwritten_files,
             "dry_run": args.dry_run,
         }
-        emit_output(
-            payload,
-            as_json=args.json,
-            text_lines=[f"[{tx_res.status.upper()}] 第 {ch_num} 章 {short_title} (files={len(tx_res.applied)})"],
-        )
+        emit_output(payload, as_json=as_json, text_lines=[f"[{tx_res.status.upper()}] 第 {ch_num} 章 {short_title} (files={len(tx_res.written_files)})"])
         return exit_codes.OK
+    except InvalidStateTransitionError as exc:
+        return emit_error(exit_codes.CHECK_FAILED, f"STATE_LOCK_FAILED: {exc}", as_json=as_json)
     except ScopeDeniedError as exc:
-        return emit_error(exit_codes.PERMISSION_DENIED, str(exc), as_json=args.json)
+        return emit_error(exit_codes.PERMISSION_DENIED, str(exc), as_json=as_json)
     except Exception as exc:
         code, msg = map_exception_to_exit_code(exc)
-        return emit_error(code, msg, as_json=args.json)
+        return emit_error(code, msg, as_json=as_json)
 
 
 if __name__ == "__main__":

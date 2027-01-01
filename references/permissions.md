@@ -19,3 +19,7 @@
 - Obsidian 读写必须分开授权：授予读权限不等同于授予写权限。
 - `--dry-run` 必须零副作用：不创建目录、不写目标文件、不写缓存。
 - 未获 `chapter:promote` 时，草稿与报告均标记为 `UNCONFIRMED_PROPOSAL`，不得进入 Canon。
+- `context --out` 默认限制在 `<PROJECT_DIR>/drafts/` 内；写入 Canon 须显式 `--allow-canon-write`。
+- `init --force` 须显式 `--allow-overwrite`。
+- `promote` 与 `sync` 均校验持久化章节状态（`drafts/.state/chXX_state.json`）为 `approved` 且 `draft_hash` 未变更；`sync` 显式写入未确认提案须传 `--allow-unconfirmed-proposal`。
+- 所有写入口（`packet`、`propose-memory`、`context --out`、`init --force`、`promote --report`、`sync`）均以 `<PROJECT_DIR>` 或授权 Vault 为外部根校验边界，禁止用目标目录自身自证合法。

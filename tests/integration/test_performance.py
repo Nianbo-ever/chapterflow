@@ -34,7 +34,7 @@ class TestPerformanceTargets(unittest.TestCase):
                 (proj / "chapters" / f"ch{i:03d}.md").write_text(f"# 第{i}章\n宋明远完成第{i}次巡检。\n", encoding="utf-8")
             pkt = build_context(proj, target_chapter=101, dry_run=False)
             self.assertLess(pkt["telemetry"]["elapsed_ms"], 2000.0, f"took {pkt['telemetry']['elapsed_ms']}ms")
-            print(f"\n[PERF] 100 chapters: {pkt['telemetry']['elapsed_ms']}ms | scanned={pkt['telemetry']['scanned_files']} | bytes={pkt['telemetry']['bytes_read']}")
+            print(f"\n[PERF] 100 chapters (~25B/file, warm cache=no): {pkt['telemetry']['elapsed_ms']}ms | scanned={pkt['telemetry']['scanned_files']} | bytes={pkt['telemetry']['bytes_read']}")
 
     def test_1000_chapters_incremental_under_5s(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -50,7 +50,7 @@ class TestPerformanceTargets(unittest.TestCase):
             (proj / "chapters" / "ch1001.md").write_text("# 第1001章\n新增章节记录。\n", encoding="utf-8")
             pkt = build_context(proj, target_chapter=1002, dry_run=False)
             self.assertLess(pkt["telemetry"]["elapsed_ms"], 5000.0, f"took {pkt['telemetry']['elapsed_ms']}ms")
-            print(f"[PERF] 1000 chapters incremental: {pkt['telemetry']['elapsed_ms']}ms | scanned={pkt['telemetry']['scanned_files']} | bytes={pkt['telemetry']['bytes_read']}")
+            print(f"[PERF] 1000 chapters incremental (~25B/file, warm cache=yes, +1 file): {pkt['telemetry']['elapsed_ms']}ms | scanned={pkt['telemetry']['scanned_files']} | bytes={pkt['telemetry']['bytes_read']}")
 
     def test_single_chapter_check_under_1s(self) -> None:
         demo = SKILL_DIR / "examples" / "synthetic-demo"
@@ -61,6 +61,7 @@ class TestPerformanceTargets(unittest.TestCase):
                 str(demo / "ch01_draft.md"),
                 "--causal-graph", str(demo / "ch01_causal_graph.json"),
                 "--registry", str(demo / "entity_registry.json"),
+                "--brief", str(demo / "ch01_brief.json"),
                 "--target", "400", "--draft-mode",
             ],
             capture_output=True, text=True, encoding="utf-8",

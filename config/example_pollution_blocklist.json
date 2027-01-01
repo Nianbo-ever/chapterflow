@@ -1,0 +1,24 @@
+{
+  "schema_version": "2.1.0",
+  "source_note": "Systematically compiled from v0.1 legacy genres/, authors/, and craft/ files prior to moving legacy full examples out of the loadable Skill package.",
+  "names": [
+    "周衍", "林知夏", "陈野", "顾舟", "陈书", "陈汉升",
+    "楚子航", "恺撒", "芬格尔", "李火旺", "吕树", "许七安",
+    "克莱恩", "杨间", "陈伶", "林七夜", "齐夏", "老赵"
+  ],
+  "organizations_and_locations": [
+    "14号排污井", "47号中继站", "404呼叫台", "七所", "南江悍匪"
+  ],
+  "props_and_currencies": [
+    "锈币", "尿素袋", "净网擦除器", "自循环热能核心", "老式离线磁带", "恒温芯", "白沙"
+  ],
+  "catchphrases_and_beats": [
+    "粉笔精准无比地砸到了", "拿点土特产", "校长把我当个事办了",
+    "我有社恐打不了团", "0-10-0", "欢迎回家，第7号备份体",
+    "那老人进来了", "门德尔松序曲", "一双黄金瞳缓缓张开",
+    "左眼开始弹欠费红框", "学着你的心跳，敲了一下", "词条负负得正"
+  ],
+  "iconic_imagery": [
+    "欠费红框", "像三只被拍扁的壁虎", "暗蓝色的车停在披萨馆前", "灾厄指针"
+  ]
+}

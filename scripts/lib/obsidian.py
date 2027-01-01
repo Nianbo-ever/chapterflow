@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .atomic_io import _is_reparse_or_symlink, atomic_write_text, ensure_within_base, reject_symlink_path
-from .chapter_utils import filter_future_lines
+from .chapter_utils import filter_future_lines, path_has_future_chapter
 from .config import get_local_cache_dir
 from .encoding import ChapterFlowIOError, read_text_strict
 from .md_blocks import upsert_verified_block
@@ -91,10 +91,14 @@ def index_and_query_notes(
     *,
     queries: list[str],
     target_chapter: int | None = None,
+    mode: str = "conceive",
     max_body_reads: int = 20,
     max_excerpt_chars: int = 420,
 ) -> dict[str, Any]:
-    """Metadata-first scan: avoids reading all note bodies even when a vault has 10,000+ notes."""
+    """Metadata-first scan: avoids reading all note bodies even when a vault has 10,000+ notes.
+
+    Also filters Obsidian filenames and relative paths referencing chapters >= target_chapter!
+    """
     t0 = time.perf_counter()
     reject_symlink_path(vault_dir)
     norm_queries = [q.strip().lower() for q in queries if q.strip()]
@@ -102,10 +106,9 @@ def index_and_query_notes(
     kws = tuple(dict.fromkeys(norm_queries + list(base_kws)))
 
     scanned_files = 0
+    redacted_paths = 0
     candidate_entries: list[tuple[int, int, Path, str]] = []
     # Walk directory pruning skipped dirs and symlinks without reading file contents.
-    # Because followlinks=False and each directory is checked once, check only the file entry itself
-    # during the metadata scan, then run full reject_symlink_path on the picked candidates.
     for dirpath, dirnames, filenames in os.walk(vault_dir, followlinks=False):
         dp = Path(dirpath)
         dirnames[:] = sorted(
@@ -120,6 +123,9 @@ def index_and_query_notes(
                 continue
             scanned_files += 1
             rel = fpath.relative_to(vault_dir).as_posix()
+            if target_chapter is not None and path_has_future_chapter(rel, target_chapter):
+                redacted_paths += 1
+                continue
             rel_l = rel.lower()
             score = 0
             for q in norm_queries:
@@ -147,7 +153,7 @@ def index_and_query_notes(
         bytes_read += len(raw.encode("utf-8"))
         cleaned = strip_obsidian_syntax(raw)
         if target_chapter is not None:
-            cleaned, red = filter_future_lines(cleaned, target_chapter)
+            cleaned, red = filter_future_lines(cleaned, target_chapter, mode=mode)
             redacted_future_lines += red
         if not cleaned:
             continue
@@ -168,6 +174,7 @@ def index_and_query_notes(
         "bytes_read": bytes_read,
         "elapsed_ms": elapsed_ms,
         "redacted_future_lines": redacted_future_lines,
+        "redacted_future_paths": redacted_paths,
         "notes": results,
     }
 

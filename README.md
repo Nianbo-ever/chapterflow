@@ -1,4 +1,4 @@
-# ChapterFlow v0.2
+# ChapterFlow v0.2.1
 
 **这是什么**：面向**番茄小说商业连载**的本地 Agent Skill，提供四层架构（Router → Orchestrator → Knowledge Packs → Tools）与可验证门禁（因果图逻辑、实体命名治理、语言完整性、比喻预算、纯净度与文风指纹、字数缓冲）。
 
@@ -11,11 +11,12 @@
 # 1. 路由解析与结构化任务
 python scripts/chapterflow.py route "帮我按番茄节奏审第3章并做门禁检查" --json
 
-# 2. 用内置合成示例跑全链路门禁
+# 2. 用内置合成示例跑全链路严格门禁
 python scripts/chapterflow.py check examples/synthetic-demo/ch01_draft.md \
   --causal-graph examples/synthetic-demo/ch01_causal_graph.json \
   --registry examples/synthetic-demo/entity_registry.json \
-  --draft-mode --json
+  --brief examples/synthetic-demo/ch01_brief.json \
+  --target 400 --draft-mode --json
 
 # 3. 跑安全与质量回归单测
 python tests/unit/test_safety.py -v
@@ -26,7 +27,7 @@ python tests/unit/test_safety.py -v
 - 缓存仅写入系统本地缓存目录（如 `%LOCALAPPDATA%/ChapterFlow/cache`），**不写回 Skill 目录**；
 - Obsidian 读写、`chapters/` 转正与 `memory/` 正式写入**默认全部关闭**，需显式授权 scope；`external:publish` 永不自动允许。
 
-**当前成熟度与限制**：`v0.2.0-rc1`（本地工程改造完成、待作者审查与人工盲评）。确定性门禁已自动化验证；**小说主观可读性与逻辑/文风提升幅度尚待人工盲评包验证**；中文专名提取与语法候选存在误报，最终需由审稿轨道确认。
+**当前成熟度与限制**：`v0.2.1`（本地门禁接通、对抗测试与安全闭环完成，待作者审查与人工盲评）。确定性门禁已自动化验证；**小说主观可读性与逻辑/文风提升幅度尚待人工盲评包验证**；中文专名提取、正文↔因果图对账与语法候选存在误报/漏报可能，未裁决项均输出候选交审稿轨道确认。
 
 ---
 
@@ -40,7 +41,7 @@ python tests/unit/test_safety.py -v
 - `scripts/`：统一 CLI `chapterflow.py`、`scripts/lib/` 模块及兼容旧入口脚本
 - `templates/`：Book Contract、人物卡、章节 Brief、五轨报告等模板
 - `examples/synthetic-demo/`：全合成端到端示例
-- `tests/`：安全、路由（120）、上下文/Packet、四类缺陷、36 黄金任务、3×10 长程模拟、性能测试
+- `tests/`：安全（24）、四类缺陷（29）、埋雷对抗（3）、路由（140 = 120 基础 + 20 对抗）、上下文/Packet（6）、36 黄金任务夹具与管线、3×10 有状态连载模拟（3）、性能测试（4）
 
 ## 更多文档
 - [DATA.md](DATA.md) · [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [NOTICE.md](NOTICE.md)
