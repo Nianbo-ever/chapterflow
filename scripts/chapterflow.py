@@ -364,6 +364,7 @@ def cmd_eval(args: Any) -> int:
         ("four_defects", [sys.executable, str(tests_dir / "unit" / "test_four_defects.py")]),
         ("adversarial", [sys.executable, str(tests_dir / "unit" / "test_adversarial.py")]),
         ("holdout", [sys.executable, str(tests_dir / "unit" / "test_holdout.py")]),
+        ("regression_v023", [sys.executable, str(tests_dir / "regression_v023" / "run_regression_v023.py"), "--max-fpr", "0.10", "--max-fnr", "0.05"]),
         ("routing", [sys.executable, str(tests_dir / "routing" / "run_routing_eval.py")]),
         ("context_packet", [sys.executable, str(tests_dir / "integration" / "test_context_and_packet.py")]),
         ("serial_sim_3x10", [sys.executable, str(tests_dir / "integration" / "test_serial_simulation.py")]),

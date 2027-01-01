@@ -109,18 +109,34 @@ def main() -> int:
             raise ValueError(f"cannot determine valid positive chapter number from {ch_path.name}")
         validate_chapter_num(ch_num)
 
-        pkt_path = ensure_within_base(Path(args.packet), project_root, reject_symlinks=True) if args.packet else None
-        ev_path = ensure_within_base(Path(args.evidence), project_root, reject_symlinks=True) if args.evidence else None
-
-        try:
+        if args.allow_unconfirmed_proposal:
+            pkt_path = ensure_within_base(Path(args.packet), project_root, reject_symlinks=True) if args.packet else None
+            ev_path = ensure_within_base(Path(args.evidence), project_root, reject_symlinks=True) if args.evidence else None
+            try:
+                if pkt_path is not None and ev_path is not None:
+                    verify_approved_chapter(project_root, ch_num, ch_path, packet_path=pkt_path, evidence_path=ev_path)
+                    status_tag = "APPROVED"
+                else:
+                    status_tag = "UNCONFIRMED_PROPOSAL"
+            except InvalidStateTransitionError:
+                status_tag = "UNCONFIRMED_PROPOSAL"
+        else:
+            if not args.packet:
+                raise InvalidStateTransitionError(
+                    "sync refuses approved write without real --packet file inside project_root (or pass --allow-unconfirmed-proposal)"
+                )
+            if not args.evidence:
+                raise InvalidStateTransitionError(
+                    "sync refuses approved write without real --evidence file inside project_root (or pass --allow-unconfirmed-proposal)"
+                )
+            pkt_path = ensure_within_base(Path(args.packet), project_root, reject_symlinks=True)
+            ev_path = ensure_within_base(Path(args.evidence), project_root, reject_symlinks=True)
+            if not pkt_path.is_file():
+                raise InvalidStateTransitionError(f"required --packet file does not exist: {pkt_path.name}")
+            if not ev_path.is_file():
+                raise InvalidStateTransitionError(f"required --evidence file does not exist: {ev_path.name}")
             verify_approved_chapter(project_root, ch_num, ch_path, packet_path=pkt_path, evidence_path=ev_path)
             status_tag = "APPROVED"
-        except InvalidStateTransitionError as state_exc:
-            if not args.allow_unconfirmed_proposal:
-                raise InvalidStateTransitionError(
-                    f"sync refuses unapproved/unsigned/tampered chapter without --allow-unconfirmed-proposal: {state_exc}"
-                ) from state_exc
-            status_tag = "UNCONFIRMED_PROPOSAL"
 
         if args.report:
             report_path = ensure_within_base(Path(args.report), project_root, reject_symlinks=True)

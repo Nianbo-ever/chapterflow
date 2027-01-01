@@ -1,0 +1,148 @@
+{
+  "doc_id": "h24_logic_neg_02",
+  "track": "logic",
+  "label": "neg",
+  "genre": "古代官场",
+  "author_source": "independent_isolated_subagent_v024",
+  "expected_defects": [],
+  "registry": {
+    "schema_version": "2.0.0",
+    "book_title": "淮南盐簿",
+    "entities": [
+      {
+        "entity_id": "char_001",
+        "type": "character",
+        "canonical_name": "沈修文",
+        "aliases": ["沈录事"],
+        "forbidden_variants": ["沉修文", "沈秀文"],
+        "first_seen_chapter": 1,
+        "status": "approved",
+        "source": "author",
+        "naming_rationale": "盐税衙门录事主角",
+        "reader_explanation": "青溪盐课司新任录事，办案细致严谨。",
+        "related_entities": ["org_001", "loc_001"],
+        "notes": ""
+      },
+      {
+        "entity_id": "char_002",
+        "type": "character",
+        "canonical_name": "胡老栓",
+        "aliases": ["胡老丈"],
+        "forbidden_variants": ["胡老拴", "胡栓"],
+        "first_seen_chapter": 1,
+        "status": "approved",
+        "source": "author",
+        "naming_rationale": "老库吏",
+        "reader_explanation": "在青溪盐课司守库二十余年的老库吏，熟悉铅封铸模手感。",
+        "related_entities": ["org_001", "loc_001"],
+        "notes": ""
+      },
+      {
+        "entity_id": "org_001",
+        "type": "organization",
+        "canonical_name": "青溪盐课司",
+        "aliases": ["盐课司"],
+        "forbidden_variants": ["清溪盐课司"],
+        "first_seen_chapter": 1,
+        "status": "approved",
+        "source": "author",
+        "naming_rationale": "江南盐税衙门名称",
+        "reader_explanation": "负责核验江南水路盐引票与放行盐船的基层盐政衙门。",
+        "related_entities": ["loc_001"],
+        "notes": ""
+      },
+      {
+        "entity_id": "loc_001",
+        "type": "location",
+        "canonical_name": "青溪渡口",
+        "aliases": [],
+        "forbidden_variants": [],
+        "first_seen_chapter": 1,
+        "status": "approved",
+        "source": "author",
+        "naming_rationale": "盐船停泊起锚之处",
+        "reader_explanation": "青溪盐课司管辖的盐船码头。",
+        "related_entities": ["org_001"],
+        "notes": ""
+      }
+    ]
+  },
+  "causal_graph": {
+    "schema_version": "2.0.0",
+    "chapter_number": 1,
+    "scenes": [
+      {
+        "scene_id": "s1",
+        "time": "梅雨季深夜至黎明前",
+        "location": "青溪盐课司库房",
+        "participants": [
+          {
+            "name": "沈修文",
+            "goal": "逐张对灯查验本旬24张盐引票及对应铅封，确保无潮损、无伪造方准放行。",
+            "knows": [
+              "本旬待核盐引票起初共24张",
+              "盐引票印泥漫漶无法通过下游水卡查验",
+              "引票必须配对完好铅封才可放行"
+            ],
+            "does_not_know": [
+              "那两枚被撬压重铸的铅封背后究竟是哪批货包被私换了盐"
+            ],
+            "uses_knowledge": [
+              "本旬待核盐引票起初共24张",
+              "盐引票印泥漫漶无法通过下游水卡查验",
+              "引票必须配对完好铅封才可放行"
+            ]
+          },
+          {
+            "name": "胡老栓",
+            "goal": "在卯时盐船起锚前尽快完成发证手续，但不能放过明显有问题的假铅封。",
+            "knows": [
+              "明日卯时盐船在青溪渡口趁潮起锚",
+              "青溪盐课司官铸铁钳咬口平整，重铸铅封会留下锉痕与毛刺",
+              "案头共摊着24张待核盐引票"
+            ],
+            "does_not_know": [
+              "私自撬铸铅封的具体经手脚夫是谁"
+            ],
+            "uses_knowledge": [
+              "明日卯时盐船在青溪渡口趁潮起锚",
+              "青溪盐课司官铸铁钳咬口平整，重铸铅封会留下锉痕与毛刺",
+              "案头共摊着24张待核盐引票"
+            ]
+          }
+        ],
+        "preconditions": [
+          "青溪盐课司库房樟木案上已摊开本旬24张待核盐引票与对应铅封样本"
+        ],
+        "trigger_event": "卯时船期将近且门外衙役催促，胡老栓欲照熟商旧例只点数目便拿朱砂官印落印放行。",
+        "protagonist_action": "沈修文按住印泥盒坚持逐张对灯复核，先令胡老栓剪角注销两张受潮漫漶的引票，再协同胡老栓查出两枚带重铸毛刺的铅封并将所附两张引票封入查验木匣扣留。",
+        "resistance": "胡老栓起初嫌繁琐并劝说受潮引票可勉强重盖印泥放行。",
+        "key_choice": "沈修文宁可推迟放行手续也要守住印色与铅封两道查验关卡，剔除并扣留4张问题引票。",
+        "cost_paid": "顶着盐船延误风险与老库吏抱怨通宵逐张复验，并需在天明后组织提审对质。",
+        "direct_consequence": "原本24张待核盐引票减去4张（2张剪角作废、2张可疑封存），最终只有20张完好盐引票锁入樟木正匣准予放行。",
+        "state_changes": [
+          "本旬准予放行的盐引票由24张减为20张",
+          "2张受潮引票被剪角作废，2张涉嫌撬改铅封的引票被封存待审"
+        ],
+        "reader_gains": [
+          "看见沈修文的细密原则与胡老栓的老道手感如何互补",
+          "引入疑似私盐掉包线索，埋下后续追查伏笔"
+        ],
+        "open_questions": [
+          "那两枚被重铸毛刺的铅封究竟对应哪批盐包、幕后是谁动的手脚"
+        ],
+        "resources_before": {
+          "盐引票": 24
+        },
+        "resources_delta": {
+          "盐引票": -4
+        },
+        "resources_after": {
+          "盐引票": 20
+        },
+        "counterfactual_check": "若沈修文听从胡老栓仅点数目便放行24张引票，受潮引票会在下游水卡遭扣押，而被撬改铅封的两批可疑盐货也将借官凭顺利逃脱稽查。"
+      }
+    ],
+    "causal_edges": []
+  }
+}

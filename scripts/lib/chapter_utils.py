@@ -10,6 +10,7 @@ Covers:
 
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any
 
@@ -48,8 +49,10 @@ ANY_CHAPTER_REF_RE = re.compile(
 MD_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+)$")
 
 UNSTRUCTURED_SPOILER_CUE_RE = re.compile(
-    r"(?:将来会|日后会|终局揭晓|最终反转|大结局|后来才知道|幕后真凶|未来真相|未来机密|伏笔将在后面|留到后面揭晓)"
+    r"(?:将来会|日后会|日后将|终局揭晓|最终反转|大结局|后来才知道|后来才发现|幕后真凶|未来真相|未来机密|"
+    r"伏笔将在后面|留到后面揭晓|后文揭秘|后续才揭示|埋到后面|结局时才|其实一直是)"
 )
+QUARANTINE_PLACEHOLDER = "[已隔离未来风险原文，待人工核查]"
 
 
 def chinese_to_int(text: str) -> int | None:
@@ -177,21 +180,74 @@ def path_has_future_chapter(rel_path: str, target_chapter: int) -> bool:
 
 
 def scan_unstructured_future_risks(text: str, source_label: str) -> list[dict[str, Any]]:
-    """Surface unstructured spoiler-cue lines as REVIEW_REQUIRED candidates in write mode."""
+    """Surface unstructured spoiler-cue lines as opaque REVIEW_REQUIRED metadata (never echoes raw spoiler text!)."""
     risks: list[dict[str, Any]] = []
     if not text:
         return risks
     for idx, line in enumerate(text.splitlines(), 1):
         m = UNSTRUCTURED_SPOILER_CUE_RE.search(line)
         if m:
+            digest = hashlib.sha256(line.encode("utf-8")).hexdigest()[:12]
             risks.append({
                 "source": source_label,
                 "line": idx,
                 "cue": m.group(0),
                 "severity": "REVIEW_REQUIRED",
-                "snippet": line.strip()[:80],
+                "quarantined": False,
+                "content_sha256_prefix": digest,
             })
     return risks
+
+
+def quarantine_unstructured_future_risks(text: str, source_label: str) -> tuple[str, list[dict[str, Any]]]:
+    """Strip & replace unstructured future-spoiler lines (and indented continuation blocks) in write mode.
+
+    Returns (sanitized_text, opaque_risk_records). Raw spoiler prose is NEVER retained in output!
+    """
+    if not text:
+        return "", []
+    out_lines: list[str] = []
+    risks: list[dict[str, Any]] = []
+    skip_indent_block: int | None = None
+
+    for idx, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        indent = len(line) - len(line.lstrip(" \t"))
+        if skip_indent_block is not None:
+            if not stripped:
+                skip_indent_block = None
+                out_lines.append(line)
+                continue
+            if indent > skip_indent_block:
+                digest = hashlib.sha256(line.encode("utf-8")).hexdigest()[:12]
+                risks.append({
+                    "source": source_label,
+                    "line": idx,
+                    "cue": "continuation_block",
+                    "severity": "REVIEW_REQUIRED",
+                    "quarantined": True,
+                    "content_sha256_prefix": digest,
+                })
+                continue
+            skip_indent_block = None
+
+        m = UNSTRUCTURED_SPOILER_CUE_RE.search(line)
+        if m:
+            digest = hashlib.sha256(line.encode("utf-8")).hexdigest()[:12]
+            risks.append({
+                "source": source_label,
+                "line": idx,
+                "cue": m.group(0),
+                "severity": "REVIEW_REQUIRED",
+                "quarantined": True,
+                "content_sha256_prefix": digest,
+            })
+            out_lines.append(f"{' ' * indent}{QUARANTINE_PLACEHOLDER}")
+            if re.match(r"^(?:[-*+]|\d+\.)\s+", stripped) or stripped.endswith(("：", ":")):
+                skip_indent_block = indent
+        else:
+            out_lines.append(line)
+    return "\n".join(out_lines), risks
 
 
 def filter_future_lines(

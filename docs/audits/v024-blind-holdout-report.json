@@ -1,0 +1,1357 @@
+{
+  "suite": "holdout_v024_EXTERNAL_ISOLATED_FIRST_BLIND_RUN",
+  "batch_status": "INDEPENDENT_OOD_FROZEN_FIRST_RUN_DO_NOT_TUNE_WITHOUT_RENAMING_TO_REGRESSION",
+  "total_docs": 32,
+  "frozen_rule_hashes_verified": true,
+  "summary_by_track": {
+    "logic": {
+      "total": 8,
+      "pos": 4,
+      "neg": 4,
+      "TP": 3,
+      "FN": 1,
+      "TN": 0,
+      "FP": 4,
+      "FNR": 0.25,
+      "FPR": 1.0,
+      "localization_accuracy": "3/4",
+      "fp_total_candidates": 10,
+      "word_range": [
+        1610,
+        1866
+      ]
+    },
+    "language": {
+      "total": 8,
+      "pos": 4,
+      "neg": 4,
+      "TP": 4,
+      "FN": 0,
+      "TN": 1,
+      "FP": 3,
+      "FNR": 0.0,
+      "FPR": 0.75,
+      "localization_accuracy": "3/4",
+      "fp_total_candidates": 6,
+      "word_range": [
+        1628,
+        1866
+      ]
+    },
+    "entity": {
+      "total": 8,
+      "pos": 4,
+      "neg": 4,
+      "TP": 4,
+      "FN": 0,
+      "TN": 3,
+      "FP": 1,
+      "FNR": 0.0,
+      "FPR": 0.25,
+      "localization_accuracy": "4/4",
+      "fp_total_candidates": 1,
+      "word_range": [
+        1616,
+        1899
+      ]
+    },
+    "metaphor": {
+      "total": 8,
+      "pos": 4,
+      "neg": 4,
+      "TP": 4,
+      "FN": 0,
+      "TN": 2,
+      "FP": 2,
+      "FNR": 0.0,
+      "FPR": 0.5,
+      "localization_accuracy": "4/4",
+      "fp_total_candidates": 3,
+      "word_range": [
+        1606,
+        1961
+      ]
+    }
+  },
+  "documents": [
+    {
+      "doc_id": "h24_entity_neg_01",
+      "track": "entity",
+      "label": "neg",
+      "genre": "古代府衙市井",
+      "pure_words": 1860,
+      "corpus_sha256_prefix": "84a5e6936911",
+      "verdict": "TN",
+      "candidate_count": 0,
+      "loc_hit": null,
+      "expected_defects": [],
+      "diag": {
+        "blocking": 0,
+        "review": 0,
+        "cands": [],
+        "pollution": [],
+        "drift": [],
+        "collisions": []
+      }
+    },
+    {
+      "doc_id": "h24_entity_neg_02",
+      "track": "entity",
+      "label": "neg",
+      "genre": "现代地铁维修夜班",
+      "pure_words": 1724,
+      "corpus_sha256_prefix": "a59946d786c5",
+      "verdict": "TN",
+      "candidate_count": 0,
+      "loc_hit": null,
+      "expected_defects": [],
+      "diag": {
+        "blocking": 0,
+        "review": 0,
+        "cands": [],
+        "pollution": [],
+        "drift": [],
+        "collisions": []
+      }
+    },
+    {
+      "doc_id": "h24_entity_neg_03",
+      "track": "entity",
+      "label": "neg",
+      "genre": "民国旧报社排版房",
+      "pure_words": 1655,
+      "corpus_sha256_prefix": "fc60fe9c5881",
+      "verdict": "TN",
+      "candidate_count": 0,
+      "loc_hit": null,
+      "expected_defects": [],
+      "diag": {
+        "blocking": 0,
+        "review": 0,
+        "cands": [],
+        "pollution": [],
+        "drift": [],
+        "collisions": []
+      }
+    },
+    {
+      "doc_id": "h24_entity_neg_04",
+      "track": "entity",
+      "label": "neg",
+      "genre": "现代社区医院夜诊",
+      "pure_words": 1616,
+      "corpus_sha256_prefix": "7f3755a84536",
+      "verdict": "FP",
+      "candidate_count": 1,
+      "loc_hit": null,
+      "expected_defects": [],
+      "diag": {
+        "blocking": 0,
+        "review": 1,
+        "cands": [
+          "大医院"
+        ],
+        "pollution": [],
+        "drift": [],
+        "collisions": []
+      }
+    },
+    {
+      "doc_id": "h24_entity_pos_01",
+      "track": "entity",
+      "label": "pos",
+      "genre": "武侠镖局",
+      "pure_words": 1899,
+      "corpus_sha256_prefix": "a93e4a6438eb",
+      "verdict": "TP",
+      "candidate_count": 9,
+      "loc_hit": true,
+      "expected_defects": [
+        {
+          "subtype": "new_character_compound_surname",
+          "expected_name": "司徒青崖"
+        },
+        {
+          "subtype": "new_organization",
+          "expected_name": "百川商会"
+        },
+        {
+          "subtype": "new_item",
+          "expected_name": "乌金令箭"
+        }
+      ],
+      "diag": {
+        "blocking": 0,
+        "review": 11,
+        "cands": [
+          "大步朝前院",
+          "百川商会",
+          "怎么会替百川商会",
+          "真要跟百川商会",
+          "握紧那支乌金令箭",
+          "乌金令箭",
+          "们把这支乌金令箭",
+          "沈惊蛰收起令箭",
+          "这支乌金令箭"
+        ],
+        "pollution": [],
+        "drift": [],
+        "collisions": []
+      }
+    },
+    {
+      "doc_id": "h24_entity_pos_02",
+      "track": "entity",
+      "label": "pos",
+      "genre": "赛博修理铺",
+      "pure_words": 1670,
+      "corpus_sha256_prefix": "fefb50166eba",
+      "verdict": "TP",
+      "candidate_count": 5,
+      "loc_hit": true,
+      "expected_defects": [
+        {
+          "subtype": "new_character_single_surname",
+          "expected_name": "顾寒"
+        },
+        {
+          "subtype": "new_organization",
+          "expected_name": "北曜重工"
+        },
+        {
+          "subtype": "new_item",
+          "expected_name": "灰烬芯片"
+        }
+      ],
+      "diag": {
+        "blocking": 0,
+        "review": 6,
+        "cands": [
+          "顾寒靠",
+          "灰烬芯片",
+          "夹起那枚灰烬芯片",
+          "要拆这枚灰烬芯片",
+          "准地刺入灰烬芯片"
+        ],
+        "pollution": [],
+        "drift": [],
+        "collisions": []
+      }
+    },
+    {
+      "doc_id": "h24_entity_pos_03",
+      "track": "entity",
+      "label": "pos",
+      "genre": "玄幻书院",
+      "pure_words": 1740,
+      "corpus_sha256_prefix": "e005707c5dc1",
+      "verdict": "TP",
+      "candidate_count": 8,
+      "loc_hit": true,
+      "expected_defects": [
+        {
+          "subtype": "new_character_title",
+          "expected_name": "黑袍执事"
+        },
+        {
+          "subtype": "new_location",
+          "expected_name": "栖云书局"
+        },
+        {
+          "subtype": "new_item",
+          "expected_name": "赤霄玉简"
+        }
+      ],
+      "diag": {
+        "blocking": 0,
+        "review": 10,
+        "cands": [
+          "黑袍执事",
+          "月外院",
+          "这青梧书院",
+          "栖云书局",
+          "跟书局",
+          "山下坊",
+          "刻有执法印记"
+        ],
+        "pollution": [],
+        "drift": [],
+        "collisions": [
+          {
+            "name": "这青梧书院",
+            "conflicts_with": "青梧书院",
+            "reason": "edit_distance_1",
+            "edit_distance": 1
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_entity_pos_04",
+      "track": "entity",
+      "label": "pos",
+      "genre": "悬疑民俗村",
+      "pure_words": 1701,
+      "corpus_sha256_prefix": "80ddb29a91ba",
+      "verdict": "TP",
+      "candidate_count": 7,
+      "loc_hit": true,
+      "expected_defects": [
+        {
+          "subtype": "new_character",
+          "expected_name": "魏长洲"
+        },
+        {
+          "subtype": "new_organization",
+          "expected_name": "南山协会"
+        },
+        {
+          "subtype": "new_quoted_term_item",
+          "expected_name": "渡魂骨牌"
+        }
+      ],
+      "diag": {
+        "blocking": 0,
+        "review": 9,
+        "cands": [
+          "容易",
+          "魏长洲",
+          "渡魂骨牌",
+          "南山协会",
+          "南山协会派",
+          "南山协会连夜派",
+          "为什么刚才渡口"
+        ],
+        "pollution": [],
+        "drift": [],
+        "collisions": []
+      }
+    },
+    {
+      "doc_id": "h24_lang_neg_01",
+      "track": "language",
+      "label": "neg",
+      "genre": "现代医疗与律政对话戏",
+      "pure_words": 1765,
+      "corpus_sha256_prefix": "b9595eaa8f85",
+      "verdict": "FP",
+      "candidate_count": 1,
+      "loc_hit": null,
+      "expected_defects": [],
+      "diag": {
+        "det": 0,
+        "sem": 1,
+        "rules": [
+          "ambiguous_pronoun_multi_actor"
+        ],
+        "items": [
+          {
+            "line": 61,
+            "rule": "ambiguous_pronoun_multi_actor",
+            "context": ""
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_lang_neg_02",
+      "track": "language",
+      "label": "neg",
+      "genre": "快节奏灾后救援动作戏",
+      "pure_words": 1701,
+      "corpus_sha256_prefix": "8799a76c560c",
+      "verdict": "FP",
+      "candidate_count": 1,
+      "loc_hit": null,
+      "expected_defects": [],
+      "diag": {
+        "det": 0,
+        "sem": 1,
+        "rules": [
+          "pronoun_distance_risk"
+        ],
+        "items": [
+          {
+            "line": 65,
+            "rule": "pronoun_distance_risk",
+            "context": ""
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_lang_neg_03",
+      "track": "language",
+      "label": "neg",
+      "genre": "科幻系统流探索日志",
+      "pure_words": 1654,
+      "corpus_sha256_prefix": "50b54e894335",
+      "verdict": "FP",
+      "candidate_count": 4,
+      "loc_hit": null,
+      "expected_defects": [],
+      "diag": {
+        "det": 1,
+        "sem": 3,
+        "rules": [
+          "missing_terminal_punctuation",
+          "pronoun_distance_risk"
+        ],
+        "items": [
+          {
+            "line": 63,
+            "rule": "missing_terminal_punctuation",
+            "context": ""
+          },
+          {
+            "line": 27,
+            "rule": "pronoun_distance_risk",
+            "context": ""
+          },
+          {
+            "line": 35,
+            "rule": "pronoun_distance_risk",
+            "context": ""
+          },
+          {
+            "line": 55,
+            "rule": "pronoun_distance_risk",
+            "context": ""
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_lang_neg_04",
+      "track": "language",
+      "label": "neg",
+      "genre": "温馨烟火气小餐馆日常",
+      "pure_words": 1659,
+      "corpus_sha256_prefix": "e8b8e10a5719",
+      "verdict": "TN",
+      "candidate_count": 0,
+      "loc_hit": null,
+      "expected_defects": [],
+      "diag": {
+        "det": 0,
+        "sem": 0,
+        "rules": [],
+        "items": []
+      }
+    },
+    {
+      "doc_id": "h24_lang_pos_01",
+      "track": "language",
+      "label": "pos",
+      "genre": "校园物理实验室",
+      "pure_words": 1866,
+      "corpus_sha256_prefix": "76ba7e512a13",
+      "verdict": "TP",
+      "candidate_count": 2,
+      "loc_hit": true,
+      "expected_defects": [
+        {
+          "subtype": "missing_object",
+          "line_snippet": "他从防静电垫上摸出一枚备用热敏电阻，顺手递给。"
+        },
+        {
+          "subtype": "broken_conjunction",
+          "line_snippet": "因为，所以林晚只好把写了一半的记录本合上。"
+        }
+      ],
+      "diag": {
+        "det": 0,
+        "sem": 2,
+        "rules": [
+          "connector_only_fragment",
+          "pronoun_distance_risk"
+        ],
+        "items": [
+          {
+            "line": 37,
+            "rule": "pronoun_distance_risk",
+            "context": ""
+          },
+          {
+            "line": 41,
+            "rule": "connector_only_fragment",
+            "context": ""
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_lang_pos_02",
+      "track": "language",
+      "label": "pos",
+      "genre": "古镇修船厂",
+      "pure_words": 1628,
+      "corpus_sha256_prefix": "c1253e99b7dd",
+      "verdict": "TP",
+      "candidate_count": 1,
+      "loc_hit": false,
+      "expected_defects": [
+        {
+          "subtype": "missing_measure_word",
+          "line_snippet": "棚子东角还斜靠着三旧船桨，桨叶边缘沾着干透的青苔，一直没人收拾。"
+        },
+        {
+          "subtype": "bare_ba_sentence",
+          "line_snippet": "把那柄磨掉漆的旧扳手递过去。"
+        }
+      ],
+      "diag": {
+        "det": 0,
+        "sem": 1,
+        "rules": [
+          "repeated_word_candidate"
+        ],
+        "items": [
+          {
+            "line": 23,
+            "rule": "repeated_word_candidate",
+            "context": ""
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_lang_pos_03",
+      "track": "language",
+      "label": "pos",
+      "genre": "现代物流调度中心",
+      "pure_words": 1679,
+      "corpus_sha256_prefix": "ea79e03efa04",
+      "verdict": "TP",
+      "candidate_count": 3,
+      "loc_hit": true,
+      "expected_defects": [
+        {
+          "subtype": "incomplete_dialogue",
+          "line_snippet": "“其实，那。”"
+        },
+        {
+          "subtype": "ill_formed_sentence",
+          "line_snippet": "陆沉盯着后台不断滚动的延误预警，他根本他不想承认这套新上的智能排线模型在极端天气下完全失灵了。"
+        }
+      ],
+      "diag": {
+        "det": 0,
+        "sem": 3,
+        "rules": [
+          "missing_negation_candidate",
+          "repeated_word_candidate"
+        ],
+        "items": [
+          {
+            "line": 27,
+            "rule": "repeated_word_candidate",
+            "context": ""
+          },
+          {
+            "line": 27,
+            "rule": "missing_negation_candidate",
+            "context": ""
+          },
+          {
+            "line": 39,
+            "rule": "repeated_word_candidate",
+            "context": ""
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_lang_pos_04",
+      "track": "language",
+      "label": "pos",
+      "genre": "山间茶厂",
+      "pure_words": 1693,
+      "corpus_sha256_prefix": "529dad10f781",
+      "verdict": "TP",
+      "candidate_count": 2,
+      "loc_hit": true,
+      "expected_defects": [
+        {
+          "subtype": "unclosed_quote_missing_end",
+          "line_snippet": "梁伯抓起一把茶青在掌心轻揉，凑近鼻端嗅了嗅，沉声嘱咐：“这批高山茶底潮还没走透，千万别急着进摇青机"
+        },
+        {
+          "subtype": "subjectless_fragment",
+          "line_snippet": "走向了后院。"
+        }
+      ],
+      "diag": {
+        "det": 2,
+        "sem": 0,
+        "rules": [
+          "missing_terminal_punctuation",
+          "unpaired_quote"
+        ],
+        "items": [
+          {
+            "line": 15,
+            "rule": "unpaired_quote",
+            "context": ""
+          },
+          {
+            "line": 15,
+            "rule": "missing_terminal_punctuation",
+            "context": ""
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_logic_neg_01",
+      "track": "logic",
+      "label": "neg",
+      "genre": "现代都市",
+      "pure_words": 1760,
+      "corpus_sha256_prefix": "71b81e615b72",
+      "verdict": "FP",
+      "candidate_count": 4,
+      "loc_hit": null,
+      "expected_defects": [],
+      "diag": {
+        "blocking": 0,
+        "candidates": 4,
+        "checks": [
+          "possible_knowledge_leak",
+          "possible_knowledge_leak",
+          "possible_knowledge_leak",
+          "event_anchor_not_found"
+        ],
+        "items": [
+          {
+            "check": "possible_knowledge_leak",
+            "severity": "REVIEW_REQUIRED",
+            "scene_id": "s1",
+            "line": 5,
+            "confidence": 0.55,
+            "anchor_evidence": {
+              "participant": "程砚",
+              "matched_terms": [
+                "市场部"
+              ]
+            },
+            "detail": "行 L5 同时出现 '程砚' 与其不知情事项 '市场部第十二份单据对应的邻市客户行程其实已被客户改期取消' 的非通用锚点（须核查是否未卜先知）",
+            "evidence": "程砚把最后一摞凭证码齐，指腹顺着牛皮纸袋的边缘刮过。桌面上摊着市场部刚送来的纸质差旅报销单，一叠压一叠，边角用回形针别得严严实实。他从笔筒里抽出蓝墨水签字笔，翻",
+            "auditor": "Logic Auditor"
+          },
+          {
+            "check": "possible_knowledge_leak",
+            "severity": "REVIEW_REQUIRED",
+            "scene_id": "s1",
+            "line": 17,
+            "confidence": 0.55,
+            "anchor_evidence": {
+              "participant": "程砚",
+              "matched_terms": [
+                "份单据"
+              ]
+            },
+            "detail": "行 L17 同时出现 '程砚' 与其不知情事项 '市场部第十二份单据对应的邻市客户行程其实已被客户改期取消' 的非通用锚点（须核查是否未卜先知）",
+            "evidence": "前七份单据很利索。高铁车票的乘车日期、出发站点都与审批单上的出差周期一致，住宿水单背面附着刷卡凭条，出差补贴也按天数算得清清楚楚。程砚每核完一份，就在右上角用蓝",
+            "auditor": "Logic Auditor"
+          },
+          {
+            "check": "possible_knowledge_leak",
+            "severity": "REVIEW_REQUIRED",
+            "scene_id": "s1",
+            "line": 53,
+            "confidence": 0.55,
+            "anchor_evidence": {
+              "participant": "程砚",
+              "matched_terms": [
+                "份单据"
+              ]
+            },
+            "detail": "行 L53 同时出现 '程砚' 与其不知情事项 '市场部第十二份单据对应的邻市客户行程其实已被客户改期取消' 的非通用锚点（须核查是否未卜先知）",
+            "evidence": "程砚把通过初核的报销单重新拢到一起，顿齐边角，指尖一张一张从头数到尾，正好十四份。他把这十四份合格单据装进硬壳归档盒贴好封条，在登记簿末栏写下实收十四份的记录并",
+            "auditor": "Logic Auditor"
+          },
+          {
+            "check": "event_anchor_not_found",
+            "severity": "REVIEW_REQUIRED",
+            "scene_id": "s1",
+            "confidence": 0.5,
+            "anchor_evidence": {
+              "expected_entities": [
+                "纸质差旅报销单"
+              ],
+              "expected_actions": [],
+              "expected_objects": [
+                "18",
+                "4",
+                "14",
+                "原本",
+                "18份",
+                "减少",
+                "4份",
+                "最终只"
+              ]
+            },
+            "detail": "未在正文中命中 'direct_consequence'（原本18份纸质差旅报销单减少了4份，最终只有14份合规单据通过初核并封入归档盒。）的多词共现锚点，请核查关键事件是否写漏或改写过度",
+            "auditor": "Logic Auditor"
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_logic_neg_02",
+      "track": "logic",
+      "label": "neg",
+      "genre": "古代官场",
+      "pure_words": 1610,
+      "corpus_sha256_prefix": "1d65b6250a80",
+      "verdict": "FP",
+      "candidate_count": 2,
+      "loc_hit": null,
+      "expected_defects": [],
+      "diag": {
+        "blocking": 0,
+        "candidates": 2,
+        "checks": [
+          "possible_knowledge_leak",
+          "event_order_mismatch"
+        ],
+        "items": [
+          {
+            "check": "possible_knowledge_leak",
+            "severity": "REVIEW_REQUIRED",
+            "scene_id": "s1",
+            "line": 43,
+            "confidence": 0.55,
+            "anchor_evidence": {
+              "participant": "沈修文",
+              "matched_terms": [
+                "那两枚"
+              ]
+            },
+            "detail": "行 L43 同时出现 '沈修文' 与其不知情事项 '那两枚被撬压重铸的铅封背后究竟是哪批货包被私换了盐' 的非通用锚点（须核查是否未卜先知）",
+            "evidence": "“胡老丈，幸亏你手头细，不然这两张就这么混着放行了。”沈修文神色一肃，将这两张引票从正叠里抽出来，连同那两枚带着毛刺的铅封一并包进防潮油纸里，塞进贴着封条的查验",
+            "auditor": "Logic Auditor"
+          },
+          {
+            "check": "event_order_mismatch",
+            "severity": "REVIEW_REQUIRED",
+            "scene_id": "s1",
+            "confidence": 0.7,
+            "anchor_evidence": {
+              "earlier_expected": {
+                "event": "trigger_event",
+                "line": 49,
+                "para": 23,
+                "anchors": [
+                  "衙役",
+                  "门外"
+                ],
+                "entities": [],
+                "confidence": 0.7
+              },
+              "later_expected": {
+                "event": "protagonist_action",
+                "line": 11,
+                "para": 4,
+                "anchors": [
+                  "印泥",
+                  "按住",
+                  "按住印"
+                ],
+                "entities": [
+                  "沈修文",
+                  "胡老栓"
+                ],
+                "confidence": 0.78
+              }
+            },
+            "detail": "关键事件先后疑似倒置（置信度 0.70）：'protagonist_action'(L11, 共现=['印泥', '按住', '按住印']) 出现在 'trigger_event'(L49, 共现=['衙役', '门外']) 之前",
+            "evidence": "沈修文伸出两根手指，稳稳按住印泥盒盖子，没让胡老栓掀开。 || 直到这时，沈修文才提笔在放行总册上写下二十之数，推开库房门栓，让门外候着的衙役进来领匣。",
+            "auditor": "Logic Auditor"
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_logic_neg_03",
+      "track": "logic",
+      "label": "neg",
+      "genre": "海洋打捞",
+      "pure_words": 1695,
+      "corpus_sha256_prefix": "2d3118bef44b",
+      "verdict": "FP",
+      "candidate_count": 2,
+      "loc_hit": null,
+      "expected_defects": [],
+      "diag": {
+        "blocking": 0,
+        "candidates": 2,
+        "checks": [
+          "possible_knowledge_leak",
+          "possible_knowledge_leak"
+        ],
+        "items": [
+          {
+            "check": "possible_knowledge_leak",
+            "severity": "REVIEW_REQUIRED",
+            "scene_id": "s1",
+            "line": 49,
+            "confidence": 0.55,
+            "anchor_evidence": {
+              "participant": "陆鸣",
+              "matched_terms": [
+                "编号"
+              ]
+            },
+            "detail": "行 L49 同时出现 '陆鸣' 与其不知情事项 '沉舱底下的编号' 的非通用锚点（须核查是否未卜先知）",
+            "evidence": "林静初低头在电子调度系统里敲下终局核定数量，把七个可用气瓶的编号锁进清晨第一潜的物资清单。陆鸣仰头灌了一口热水，望向远处刚刚标定出橙色亮点的海面。",
+            "auditor": "Logic Auditor"
+          },
+          {
+            "check": "possible_knowledge_leak",
+            "severity": "REVIEW_REQUIRED",
+            "scene_id": "s1",
+            "line": 49,
+            "confidence": 0.55,
+            "anchor_evidence": {
+              "participant": "林静初",
+              "matched_terms": [
+                "编号"
+              ]
+            },
+            "detail": "行 L49 同时出现 '林静初' 与其不知情事项 '沉舱底下的编号' 的非通用锚点（须核查是否未卜先知）",
+            "evidence": "林静初低头在电子调度系统里敲下终局核定数量，把七个可用气瓶的编号锁进清晨第一潜的物资清单。陆鸣仰头灌了一口热水，望向远处刚刚标定出橙色亮点的海面。",
+            "auditor": "Logic Auditor"
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_logic_neg_04",
+      "track": "logic",
+      "label": "neg",
+      "genre": "科考写实",
+      "pure_words": 1665,
+      "corpus_sha256_prefix": "3595a8b374b6",
+      "verdict": "FP",
+      "candidate_count": 2,
+      "loc_hit": null,
+      "expected_defects": [],
+      "diag": {
+        "blocking": 0,
+        "candidates": 2,
+        "checks": [
+          "possible_knowledge_leak",
+          "event_anchor_not_found"
+        ],
+        "items": [
+          {
+            "check": "possible_knowledge_leak",
+            "severity": "REVIEW_REQUIRED",
+            "scene_id": "s1",
+            "line": 19,
+            "confidence": 0.72,
+            "anchor_evidence": {
+              "participant": "陈小舟",
+              "matched_terms": [
+                "电网闪断",
+                "电网闪"
+              ]
+            },
+            "detail": "行 L19 同时出现 '陈小舟' 与其不知情事项 '电网闪断夜冷桥已造成两块备用电池电芯冻裂' 的非通用锚点（须核查是否未卜先知）",
+            "evidence": "“半个月前山脚电网闪断过半宿，柜门密封条又老化了，谁敢保证里头每一块都没受寒气侵蚀。”韩志远从工具箱里取出数字万用表和记录夹板，递给陈小舟，“先把这十六块一块一",
+            "auditor": "Logic Auditor"
+          },
+          {
+            "check": "event_anchor_not_found",
+            "severity": "REVIEW_REQUIRED",
+            "scene_id": "s1",
+            "confidence": 0.5,
+            "anchor_evidence": {
+              "expected_entities": [
+                "低温蓄电池"
+              ],
+              "expected_actions": [],
+              "expected_objects": [
+                "16",
+                "4",
+                "2",
+                "12",
+                "原先",
+                "16块",
+                "减少4块",
+                "2块"
+              ]
+            },
+            "detail": "未在正文中命中 'direct_consequence'（原先16块低温蓄电池减少4块（2块冻鼓报废、2块户外装机消耗），抢修归来清点时恒）的多词共现锚点，请核查关键事件是否写漏或改写过度",
+            "auditor": "Logic Auditor"
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_logic_pos_01",
+      "track": "logic",
+      "label": "pos",
+      "genre": "都市刑侦法医室",
+      "pure_words": 1686,
+      "corpus_sha256_prefix": "40af6c1b8d7c",
+      "verdict": "TP",
+      "candidate_count": 1,
+      "loc_hit": true,
+      "expected_defects": [
+        {
+          "subtype": "knowledge_boundary_violation",
+          "line_snippet": "不用翻抽屉了，暗室钥匙藏在二楼排气扇后，伸手摸叶片背面就能拿到。"
+        },
+        {
+          "subtype": "resource_contradiction",
+          "line_snippet": "今天总共入库十二支蓝盖血样管，送检四支、意外报废两支，抽屉里现在还剩九支蓝盖血样管"
+        }
+      ],
+      "diag": {
+        "blocking": 0,
+        "candidates": 1,
+        "checks": [
+          "undeclared_prop_or_term"
+        ],
+        "items": [
+          {
+            "check": "undeclared_prop_or_term",
+            "severity": "REVIEW_REQUIRED",
+            "line": 13,
+            "confidence": 0.68,
+            "detail": "正文出现未在因果图/实体表登记的强调道具/术语：'毒理快筛取用四支'",
+            "evidence": "沈砚点点头，拿起签字笔在记录本的耗材栏记下“毒理快筛取用四支”。",
+            "auditor": "Logic Auditor"
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_logic_pos_02",
+      "track": "logic",
+      "label": "pos",
+      "genre": "古代边关粮仓",
+      "pure_words": 1866,
+      "corpus_sha256_prefix": "693ada7ad0c2",
+      "verdict": "TP",
+      "candidate_count": 2,
+      "loc_hit": true,
+      "expected_defects": [
+        {
+          "subtype": "causal_order_inversion",
+          "line_snippet": "看着老账房手腕发抖地在赔付签单最末一行按下了红泥指印，又看着魏校尉亲手在签单骑缝处盖上偏将防印，宣布此案账目赔付已经画押结案。"
+        },
+        {
+          "subtype": "unregistered_rule",
+          "line_snippet": "铁律：子夜以后凡运粮车一律不得出东门，谁敢放行，无论哪营的签令，一律军法处置！"
+        }
+      ],
+      "diag": {
+        "blocking": 0,
+        "candidates": 2,
+        "checks": [
+          "undeclared_prop_or_term",
+          "undeclared_rule_in_prose"
+        ],
+        "items": [
+          {
+            "check": "undeclared_prop_or_term",
+            "severity": "REVIEW_REQUIRED",
+            "line": 13,
+            "confidence": 0.68,
+            "detail": "正文出现未在因果图/实体表登记的强调道具/术语：'关中甲字囤'",
+            "evidence": "裴敬之走近一步，借着微光翻动账簿，用炭笔在“关中甲字囤”那栏点了个记号。刚要开口让霍三取样，仓门外突然传来一阵杂乱的铁甲碰撞声，紧接着是马蹄踏碎薄冰的脆响。守门",
+            "auditor": "Logic Auditor"
+          },
+          {
+            "check": "undeclared_rule_in_prose",
+            "severity": "REVIEW_REQUIRED",
+            "line": 15,
+            "confidence": 0.72,
+            "detail": "正文出现未在因果图登记的规则陈述：'子夜以后凡运粮车一律不得出东门'",
+            "evidence": "魏校尉生得豹头环眼，大氅上还沾着城垛上的雪沫子，肩甲上那道旧刀疤在火光里显得格外冷硬。他站在三号廒门槛外，目光先在院中停着的两辆空平板车上扫了一圈，又顺着车辙印",
+            "auditor": "Logic Auditor"
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_logic_pos_03",
+      "track": "logic",
+      "label": "pos",
+      "genre": "近未来冷链仓储",
+      "pure_words": 1703,
+      "corpus_sha256_prefix": "057326fe2a50",
+      "verdict": "FN",
+      "candidate_count": 0,
+      "loc_hit": false,
+      "expected_defects": [
+        {
+          "subtype": "knowledge_boundary_violation",
+          "line_snippet": "别翻日志了，那批高危冻存盒被转运组塞在七号冷风道检修口内侧，我这就过去把箱子拉出来。"
+        },
+        {
+          "subtype": "resource_contradiction",
+          "line_snippet": "这趟带进来二十枚蓄冷枚，三号到七号冷箱换装用掉五枚，缓冲隔离舱应急塞了四枚，现在托盘上还稳稳嵌着十五枚未启封的蓄冷枚"
+        }
+      ],
+      "diag": {
+        "blocking": 0,
+        "candidates": 0,
+        "checks": [],
+        "items": []
+      }
+    },
+    {
+      "doc_id": "h24_logic_pos_04",
+      "track": "logic",
+      "label": "pos",
+      "genre": "山村小学旧档案室",
+      "pure_words": 1653,
+      "corpus_sha256_prefix": "26cccf7f2ee2",
+      "verdict": "TP",
+      "candidate_count": 4,
+      "loc_hit": true,
+      "expected_defects": [
+        {
+          "subtype": "absent_participant",
+          "line_snippet": "被叫作郑文海的退休老校长慢吞吞地从旧木凳上起身，手里还攥着一只老式手电筒，朝许青禾这边照了照"
+        },
+        {
+          "subtype": "unregistered_prop",
+          "line_snippet": "那是一把约莫半尺长的「紫铜暗钥」，钥匙柄雕着老式回纹，铜身上覆着一层斑驳的青绿色铜锈"
+        },
+        {
+          "subtype": "resource_contradiction",
+          "line_snippet": "原存十册红皮历年助学签收簿，霉毁报废三册，县教委调走两册，现在柜格里还整整齐齐码着八册红皮签收簿"
+        }
+      ],
+      "diag": {
+        "blocking": 0,
+        "candidates": 4,
+        "checks": [
+          "undeclared_prop_or_term",
+          "undeclared_prop_or_term",
+          "undeclared_prop_or_term",
+          "undeclared_prop_or_term"
+        ],
+        "items": [
+          {
+            "check": "undeclared_prop_or_term",
+            "severity": "REVIEW_REQUIRED",
+            "line": 21,
+            "confidence": 0.68,
+            "detail": "正文出现未在因果图/实体表登记的强调道具/术语：'县教委调档借走两册'",
+            "evidence": "许青禾接过借调单核对了公章，从刚清理出来的几册本子里挑出对应的两册递给小刘，又在自己的记录本上添了一行“县教委调档借走两册”。小刘道了声谢，把本子裹进防水袋里，",
+            "auditor": "Logic Auditor"
+          },
+          {
+            "check": "undeclared_prop_or_term",
+            "severity": "REVIEW_REQUIRED",
+            "line": 33,
+            "confidence": 0.68,
+            "detail": "正文出现未在因果图/实体表登记的强调道具/术语：'紫铜暗钥'",
+            "evidence": "郑文海也不客气，走到铁皮柜最底层那格被焊死了一半的暗锁前，伸手从贴身中山装内袋里摸出一件东西。那是一把约莫半尺长的「紫铜暗钥」，钥匙柄雕着老式回纹，铜身上覆着一",
+            "auditor": "Logic Auditor"
+          },
+          {
+            "check": "undeclared_prop_or_term",
+            "severity": "REVIEW_REQUIRED",
+            "line": 35,
+            "confidence": 0.68,
+            "detail": "正文出现未在因果图/实体表登记的强调道具/术语：'紫铜暗钥'",
+            "evidence": "“这底格当年为了防鼠防盗，特制了内嵌暗锁，一般钥匙根本插不进去。”郑文海把那把「紫铜暗钥」往锁孔里轻轻一送，手腕沉稳地顺时针拧了半圈，咔嚓一声脆响，厚重的铁皮暗",
+            "auditor": "Logic Auditor"
+          },
+          {
+            "check": "undeclared_prop_or_term",
+            "severity": "REVIEW_REQUIRED",
+            "line": 35,
+            "confidence": 0.68,
+            "detail": "正文出现未在因果图/实体表登记的强调道具/术语：'紫铜暗钥'",
+            "evidence": "“这底格当年为了防鼠防盗，特制了内嵌暗锁，一般钥匙根本插不进去。”郑文海把那把「紫铜暗钥」往锁孔里轻轻一送，手腕沉稳地顺时针拧了半圈，咔嚓一声脆响，厚重的铁皮暗",
+            "auditor": "Logic Auditor"
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_met_neg_01",
+      "track": "metaphor",
+      "label": "neg",
+      "genre": "现代刑侦写实",
+      "pure_words": 1929,
+      "corpus_sha256_prefix": "2c0f37f465a7",
+      "verdict": "FP",
+      "candidate_count": 2,
+      "loc_hit": null,
+      "expected_defects": [],
+      "diag": {
+        "explicit": 2,
+        "implicit": 0,
+        "warnings": [
+          {
+            "line": null,
+            "rule": "metaphor_density_high",
+            "detail": "每千字显性比喻密度 1.04 > 阈值 1.0"
+          },
+          {
+            "line": 51,
+            "rule": "adjacent_paragraph_metaphors",
+            "detail": "相邻段落（第 24、25 段）连续使用显性比喻"
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_met_neg_02",
+      "track": "metaphor",
+      "label": "neg",
+      "genre": "古代悬疑武侠",
+      "pure_words": 1749,
+      "corpus_sha256_prefix": "08b6a4b36a79",
+      "verdict": "TN",
+      "candidate_count": 0,
+      "loc_hit": null,
+      "expected_defects": [],
+      "diag": {
+        "explicit": 1,
+        "implicit": 0,
+        "warnings": []
+      }
+    },
+    {
+      "doc_id": "h24_met_neg_03",
+      "track": "metaphor",
+      "label": "neg",
+      "genre": "都市异能战斗",
+      "pure_words": 1822,
+      "corpus_sha256_prefix": "6620154b4675",
+      "verdict": "TN",
+      "candidate_count": 0,
+      "loc_hit": null,
+      "expected_defects": [],
+      "diag": {
+        "explicit": 0,
+        "implicit": 0,
+        "warnings": []
+      }
+    },
+    {
+      "doc_id": "h24_met_neg_04",
+      "track": "metaphor",
+      "label": "neg",
+      "genre": "现代科技悬疑",
+      "pure_words": 1961,
+      "corpus_sha256_prefix": "4877ab5ea5a4",
+      "verdict": "FP",
+      "candidate_count": 1,
+      "loc_hit": null,
+      "expected_defects": [],
+      "diag": {
+        "explicit": 2,
+        "implicit": 0,
+        "warnings": [
+          {
+            "line": null,
+            "rule": "metaphor_density_high",
+            "detail": "每千字显性比喻密度 1.02 > 阈值 1.0"
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_met_pos_01",
+      "track": "metaphor",
+      "label": "pos",
+      "genre": "现代金融谈判",
+      "pure_words": 1847,
+      "corpus_sha256_prefix": "aa1a59c144c2",
+      "verdict": "TP",
+      "candidate_count": 2,
+      "loc_hit": true,
+      "expected_defects": [
+        {
+          "subtype": "explicit_simile_over_cap",
+          "line_snippet": "远东精工董事长周明远把那份厚厚的估值报告往前推了半寸，语气沉得像一块压在秤盘上的生铁。"
+        },
+        {
+          "subtype": "adjacent_paragraph_explicit_simile",
+          "line_snippet": "陆沉舟没有急着翻页，只是盯着茶杯里逐渐沉底的龙井叶片，那片在会议室中央摊开的并购协议，仿佛一张随时会收紧的捕兽网，把桌对面的三个高管死死钉在皮椅上。"
+        },
+        {
+          "subtype": "adjacent_paragraph_explicit_simile",
+          "line_snippet": "周明远身后的法务总监咽了口唾沫，目光在陆沉舟指尖那支万宝龙钢笔上打了个转，那支悬在签名栏上方的金属笔杆，宛如一柄已经抵住咽喉的冷刃。"
+        },
+        {
+          "subtype": "explicit_simile_over_cap",
+          "line_snippet": "听到“海外客户暂停排单”几个字，周明远脸上的肌肉瞬间绷紧，整个人像一栋被瞬间抽掉承重柱的旧厂房，靠在椅背上发出一声极轻的闷响。"
+        }
+      ],
+      "diag": {
+        "explicit": 4,
+        "implicit": 0,
+        "warnings": [
+          {
+            "line": null,
+            "rule": "metaphor_budget_exceeded",
+            "detail": "检测到 4 处显性比喻（密度 2.17/千字），超过当前篇幅预算 2"
+          },
+          {
+            "line": 13,
+            "rule": "adjacent_paragraph_metaphors",
+            "detail": "相邻段落（第 5、6 段）连续使用显性比喻"
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_met_pos_02",
+      "track": "metaphor",
+      "label": "pos",
+      "genre": "都市悬疑夜巷",
+      "pure_words": 1636,
+      "corpus_sha256_prefix": "f1aff47dcc71",
+      "verdict": "TP",
+      "candidate_count": 2,
+      "loc_hit": true,
+      "expected_defects": [
+        {
+          "subtype": "heavy_personification",
+          "line_snippet": "巷口那盏接触不良的钠灯闪了两下，浓稠的夜色立刻扑上来，一口吞噬了最后一圈昏黄的街灯。"
+        },
+        {
+          "subtype": "heavy_personification",
+          "line_snippet": "贴着潮湿墙皮钻进来的寒风在耳边低语，一遍遍数着沈默靴底踩碎积水的声响。"
+        },
+        {
+          "subtype": "heavy_ontological_metaphor",
+          "line_snippet": "推开单元门，头顶发黑的水泥走廊瞬间化作一座冰冷的囚笼，把外面的车声与人烟全部死死锁在门外。"
+        },
+        {
+          "subtype": "heavy_personification",
+          "line_snippet": "楼梯间的阴影长出无数双冰冷的手，顺着沈默的裤脚悄无声息地往上爬。"
+        },
+        {
+          "subtype": "heavy_personification",
+          "line_snippet": "老旧的木扶手在黑暗里发出干涩的呻吟，仿佛随时会吐出一段压抑多年的旧秘密。"
+        },
+        {
+          "subtype": "heavy_personification",
+          "line_snippet": "合页干涩地磨出半声轻响，整栋空楼立刻竖起耳朵，死死盯着这扇正在被推开的门。"
+        }
+      ],
+      "diag": {
+        "explicit": 2,
+        "implicit": 1,
+        "warnings": [
+          {
+            "line": null,
+            "rule": "metaphor_density_high",
+            "detail": "每千字显性比喻密度 1.22 > 阈值 1.0"
+          },
+          {
+            "line": 17,
+            "rule": "implicit_metaphor_candidate",
+            "detail": "疑似隐喻/拟人/意象堆叠候选: 化作一座"
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_met_pos_03",
+      "track": "metaphor",
+      "label": "pos",
+      "genre": "玄幻秘境对峙",
+      "pure_words": 1687,
+      "corpus_sha256_prefix": "871043d72566",
+      "verdict": "TP",
+      "candidate_count": 3,
+      "loc_hit": true,
+      "expected_defects": [
+        {
+          "subtype": "mixed_source_domain_and_image_stacking",
+          "line_snippet": "阴九袖中魔音骤起，恐惧的潮水与刺骨的寒冰同时涌来，毒蛇与巨浪在顾辞胸口疯狂咆哮，几乎要把他的五脏六腑绞成一团滚烫的铁屑。"
+        },
+        {
+          "subtype": "mixed_source_domain_and_image_stacking",
+          "line_snippet": "顾辞咬破舌尖，丹田里残存的灵力化作狂风与怒涛，却又在经脉狭窄处撞成漫天飞舞的利刃与碎石，将那股阴冷的诅咒一寸寸碾成黑灰。"
+        },
+        {
+          "subtype": "mixed_source_domain_and_image_stacking",
+          "line_snippet": "杀意凝成沉重的铁锚砸进识海，枯藤与惊雷顺着脊椎疯长炸裂，逼得阴九脚下的青石板寸寸龟裂。"
+        }
+      ],
+      "diag": {
+        "explicit": 0,
+        "implicit": 3,
+        "warnings": [
+          {
+            "line": 23,
+            "rule": "imagery_stacking_candidate",
+            "detail": "疑似隐喻/拟人/意象堆叠候选: domains=['water', 'fire_weather', 'beast'], "
+          },
+          {
+            "line": 27,
+            "rule": "implicit_metaphor_candidate",
+            "detail": "疑似隐喻/拟人/意象堆叠候选: 化作一道"
+          },
+          {
+            "line": 35,
+            "rule": "imagery_stacking_candidate",
+            "detail": "疑似隐喻/拟人/意象堆叠候选: domains=['blade', 'fire_weather'], imagery_h"
+          }
+        ]
+      }
+    },
+    {
+      "doc_id": "h24_met_pos_04",
+      "track": "metaphor",
+      "label": "pos",
+      "genre": "灾变避难所",
+      "pure_words": 1606,
+      "corpus_sha256_prefix": "e4f4eaafadab",
+      "verdict": "TP",
+      "candidate_count": 3,
+      "loc_hit": true,
+      "expected_defects": [
+        {
+          "subtype": "forbidden_domain_fire_weather",
+          "line_snippet": "监测屏上跳红的地表温度曲线仍在疯涨，热风灌进竖井的声音让人觉得头顶三百米外正翻滚着吞天灭地的烈焰。"
+        },
+        {
+          "subtype": "same_paragraph_stacked_explicit_similes",
+          "line_snippet": "赵启明按下警报复位键的动作干脆得像一把切开冻肉的剔骨刀，目光扫过控制室里那几个满身油污的技术员时，仿佛在清点几件随时可以报废的旧零件。"
+        },
+        {
+          "subtype": "forbidden_domain_abyss",
+          "line_snippet": "气密门外那条失去照明的维修通道黑得像一口没有底的深渊，随时准备把门后那百来号喘不上气的人一起拽进去。"
+        }
+      ],
+      "diag": {
+        "explicit": 3,
+        "implicit": 0,
+        "warnings": [
+          {
+            "line": null,
+            "rule": "metaphor_budget_exceeded",
+            "detail": "检测到 3 处显性比喻（密度 1.87/千字），超过当前篇幅预算 2"
+          },
+          {
+            "line": 29,
+            "rule": "forbidden_metaphor_domain",
+            "detail": "第 14 段比喻命中禁用来源域: abyss"
+          },
+          {
+            "line": 23,
+            "rule": "multi_metaphor_same_paragraph",
+            "detail": "第 11 段同段含 2 处显性比喻（上限 1）"
+          }
+        ]
+      }
+    }
+  ]
+}

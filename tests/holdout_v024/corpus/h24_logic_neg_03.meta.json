@@ -1,0 +1,149 @@
+{
+  "doc_id": "h24_logic_neg_03",
+  "track": "logic",
+  "label": "neg",
+  "genre": "海洋打捞",
+  "author_source": "independent_isolated_subagent_v024",
+  "expected_defects": [],
+  "registry": {
+    "schema_version": "2.0.0",
+    "book_title": "深海坐标",
+    "entities": [
+      {
+        "entity_id": "char_001",
+        "type": "character",
+        "canonical_name": "陆鸣",
+        "aliases": ["陆哥"],
+        "forbidden_variants": ["陆明", "卢鸣"],
+        "first_seen_chapter": 1,
+        "status": "approved",
+        "source": "author",
+        "naming_rationale": "资深潜水员主角",
+        "reader_explanation": "鹭屿打捞站的一线深水潜水员，下水前对气瓶安全性极度严谨。",
+        "related_entities": ["org_001", "loc_001"],
+        "notes": ""
+      },
+      {
+        "entity_id": "char_002",
+        "type": "character",
+        "canonical_name": "林静初",
+        "aliases": [],
+        "forbidden_variants": ["林静楚", "林景初"],
+        "first_seen_chapter": 1,
+        "status": "approved",
+        "source": "author",
+        "naming_rationale": "深夜调度员",
+        "reader_explanation": "鹭屿打捞站夜班调度员，负责潮汐窗口调度与物资台账核销。",
+        "related_entities": ["org_001", "loc_001"],
+        "notes": ""
+      },
+      {
+        "entity_id": "org_001",
+        "type": "organization",
+        "canonical_name": "鹭屿打捞站",
+        "aliases": ["打捞站"],
+        "forbidden_variants": ["鹭岛打捞站"],
+        "first_seen_chapter": 1,
+        "status": "approved",
+        "source": "author",
+        "naming_rationale": "海岛打捞基地",
+        "reader_explanation": "负责近海沉船勘探与应急打捞的海岛作业站。",
+        "related_entities": ["loc_001"],
+        "notes": ""
+      },
+      {
+        "entity_id": "loc_001",
+        "type": "location",
+        "canonical_name": "东湾泊位",
+        "aliases": ["码头"],
+        "forbidden_variants": [],
+        "first_seen_chapter": 1,
+        "status": "approved",
+        "source": "author",
+        "naming_rationale": "工作艇靠泊处",
+        "reader_explanation": "鹭屿打捞站停靠作业小艇的码头泊位。",
+        "related_entities": ["org_001"],
+        "notes": ""
+      }
+    ]
+  },
+  "causal_graph": {
+    "schema_version": "2.0.0",
+    "chapter_number": 1,
+    "scenes": [
+      {
+        "scene_id": "s1",
+        "time": "凌晨两点半至天明前",
+        "location": "鹭屿打捞站码头整备棚与东湾泊位",
+        "participants": [
+          {
+            "name": "陆鸣",
+            "goal": "逐个检定10个高压氧气瓶的真实密封与表头状态，并完成定位浮标的深夜锚定布放。",
+            "knows": [
+              "整备钢架上起初共有10个高压氧气瓶",
+              "漏气减压阀与卡滞压力表在水下会危及生命",
+              "四点前平流窗口必须先把定位浮标锚定在水下"
+            ],
+            "does_not_know": [
+              "沉舱底下的编号"
+            ],
+            "uses_knowledge": [
+              "整备钢架上起初共有10个高压氧气瓶",
+              "漏气减压阀与卡滞压力表在水下会危及生命",
+              "四点前平流窗口必须先把定位浮标锚定在水下"
+            ]
+          },
+          {
+            "name": "林静初",
+            "goal": "赶在四点平流窗口把气瓶和定位浮标调度出海，同时核实工单与可用气瓶余量。",
+            "knows": [
+              "海事部门通报凌晨四点有两小时平流窗口",
+              "台账登记整备架上有10个满压氧气瓶",
+              "下午声呐扫描未看清沉船底舱细节"
+            ],
+            "does_not_know": [
+              "沉舱底下的编号"
+            ],
+            "uses_knowledge": [
+              "海事部门通报凌晨四点有两小时平流窗口",
+              "台账登记整备架上有10个满压氧气瓶",
+              "下午声呐扫描未看清沉船底舱细节"
+            ]
+          }
+        ],
+        "preconditions": [
+          "鹭屿打捞站整备棚钢架上摆着10个高压氧气瓶和绑好缆绳的橙色定位浮标"
+        ],
+        "trigger_event": "凌晨两点半潮汐平流窗口临近，林静初催促陆鸣直接按台账上的10个气瓶签字装船，并询问下午声呐是否扫出沉船识别码。",
+        "protagonist_action": "陆鸣坦承自己还不知道沉舱底下的编号并让工单暂留白，拒绝盲签台账，逐个检漏测表后剔除1个渗气瓶与1个表头卡滞瓶，随后背走1个合格瓶下水完成定位浮标锚定作业。",
+        "resistance": "林静初因充气房记录显示满压而一度希望保留表头卡滞的气瓶充当水面应急备份，以保住下潜轮次。",
+        "key_choice": "陆鸣拒绝凑数，坚决停用两个问题气瓶，只带合格气瓶抢在平流窗口前下水锚定浮标。",
+        "cost_paid": "次日深潜可用的满压氧气瓶余量被压缩，且陆鸣顶着凌晨冷水加班完成布放。",
+        "direct_consequence": "原本的10个高压氧气瓶减少了3个，天明返航清点时整备钢架上只剩7个满压可用气瓶。",
+        "state_changes": [
+          "整备架可用满压高压氧气瓶由10个减少至7个",
+          "2个故障气瓶被转移至待修区，1个耗空空瓶进入待充区",
+          "沉船外围橙色定位浮标已完成锚定"
+        ],
+        "reader_gains": [
+          "明确陆鸣与林静初均尚不知晓沉舱底下的编号这一悬念基点",
+          "展现潜水作业对气瓶阀门与压力表的严苛安全标准"
+        ],
+        "open_questions": [
+          "沉舱底下的编号究竟是什么，明日7个气瓶能否支撑完第一轮清淤探摸"
+        ],
+        "resources_before": {
+          "高压氧气瓶": 10
+        },
+        "resources_delta": {
+          "高压氧气瓶": -3
+        },
+        "resources_after": {
+          "高压氧气瓶": 7
+        },
+        "counterfactual_check": "如果陆鸣未逐瓶检漏测表而直接按10个签收下水，漏气瓶和卡滞表头瓶在深水区将直接引发余气误判与断气险情。"
+      }
+    ],
+    "causal_edges": []
+  }
+}

@@ -24,6 +24,14 @@ DEFAULT_CONFIG_PATH = CONFIG_DIR / "defaults.json"
 POLLUTION_BLOCKLIST_PATH = CONFIG_DIR / "example_pollution_blocklist.json"
 
 REQUIRED_PLATFORMS: tuple[str, ...] = ("tomato", "qidian", "jjwxc")
+MANDATORY_DEFAULT_DENY_SCOPES: frozenset[str] = frozenset({
+    "draft:write",
+    "context:obsidian:read",
+    "project:memory:write",
+    "chapter:promote",
+    "obsidian:write",
+    "external:publish",
+})
 
 
 class ConfigError(ValueError):
@@ -31,12 +39,13 @@ class ConfigError(ValueError):
 
 
 def _validate_defaults_object(loaded: dict[str, Any], name: str) -> None:
-    """Validate defaults config strictly against schemas/defaults-config.schema.json."""
+    """Validate defaults config strictly against schemas/defaults-config.schema.json
+    and enforce mandatory deny scopes + zero overlap between allow and deny lists.
+    """
     schema_path = SCHEMAS_DIR / "defaults-config.schema.json"
     schema = json.loads(read_text_strict(schema_path))
     if not isinstance(schema, dict):
         raise ConfigError("defaults-config.schema.json root must be an object")
-    # Inline check without $ref dependency (zero-dependency validator handles core properties cleanly).
     from .schema_validator import validate_instance
     schema_flat = dict(schema)
     if "platforms" in schema_flat.get("properties", {}):
@@ -61,6 +70,20 @@ def _validate_defaults_object(loaded: dict[str, Any], name: str) -> None:
     errs = validate_instance(loaded, schema_flat, name)
     if errs:
         raise ConfigError(f"config schema validation failed: {'; '.join(errs[:6])}")
+
+    allow_list = loaded.get("permissions_default_allow", [])
+    deny_list = loaded.get("permissions_default_deny", [])
+    allow_set = set(allow_list)
+    deny_set = set(deny_list)
+    overlap = sorted(allow_set & deny_set)
+    if overlap:
+        raise ConfigError(f"config permissions overlap between allow and deny: {', '.join(overlap)}")
+    missing_deny = sorted(MANDATORY_DEFAULT_DENY_SCOPES - deny_set)
+    if missing_deny:
+        raise ConfigError(f"config missing mandatory default-deny scope(s): {', '.join(missing_deny)}")
+    forbidden_allow = sorted(MANDATORY_DEFAULT_DENY_SCOPES & allow_set)
+    if forbidden_allow:
+        raise ConfigError(f"config illegally default-allows restricted scope(s): {', '.join(forbidden_allow)}")
 
 
 def load_defaults(config_path: Path | None = None) -> dict[str, Any]:

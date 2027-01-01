@@ -81,8 +81,16 @@ def main() -> int:
 
         if args.packet_hash is not None and not args.packet_hash.strip():
             raise ValueError("empty --packet-hash is forbidden")
-        pkt_path = ensure_within_base(Path(args.packet), root, reject_symlinks=True) if args.packet else None
-        ev_path = ensure_within_base(Path(args.evidence), root, reject_symlinks=True) if args.evidence else None
+        if not args.packet:
+            raise InvalidStateTransitionError("promote REQUIRES real --packet file inside project_root (cannot skip Packet SHA-256 verification)")
+        if not args.evidence:
+            raise InvalidStateTransitionError("promote REQUIRES real --evidence file inside project_root (cannot skip review evidence SHA-256 verification)")
+        pkt_path = ensure_within_base(Path(args.packet), root, reject_symlinks=True)
+        ev_path = ensure_within_base(Path(args.evidence), root, reject_symlinks=True)
+        if not pkt_path.is_file():
+            raise InvalidStateTransitionError(f"required --packet file does not exist: {pkt_path.name}")
+        if not ev_path.is_file():
+            raise InvalidStateTransitionError(f"required --evidence file does not exist: {ev_path.name}")
 
         state_rec = verify_approved_chapter(
             root, ch_num, draft_path,

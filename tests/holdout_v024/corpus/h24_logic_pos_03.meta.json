@@ -1,0 +1,167 @@
+{
+  "doc_id": "h24_logic_pos_03",
+  "track": "logic",
+  "label": "pos",
+  "genre": "近未来冷链仓储",
+  "author_source": "independent_isolated_subagent_v024",
+  "expected_defects": [
+    {
+      "subtype": "knowledge_boundary_violation",
+      "line_snippet": "别翻日志了，那批高危冻存盒被转运组塞在七号冷风道检修口内侧，我这就过去把箱子拉出来。"
+    },
+    {
+      "subtype": "resource_contradiction",
+      "line_snippet": "这趟带进来二十枚蓄冷枚，三号到七号冷箱换装用掉五枚，缓冲隔离舱应急塞了四枚，现在托盘上还稳稳嵌着十五枚未启封的蓄冷枚"
+    }
+  ],
+  "registry": {
+    "characters": [
+      {
+        "id": "lin_xiao",
+        "name": "林骁",
+        "role": "B7仓冷链巡检员（主视角）",
+        "present": true,
+        "knows": [
+          "携带二十枚超低温相变蓄冷枚入仓",
+          "三号到七号冷箱换装用掉五枚",
+          "缓冲隔离舱应急塞入四枚"
+        ],
+        "does_not_know": [
+          "高危冻存盒被临时分流转运至七号冷风道检修口内侧"
+        ]
+      },
+      {
+        "id": "su_qing",
+        "name": "苏晴",
+        "role": "中控室值班调度",
+        "present": false,
+        "channel": "耳麦远程通话",
+        "knows": [
+          "系统高权限缓存中有临时分流工单日志"
+        ],
+        "does_not_know": []
+      },
+      {
+        "id": "chen_mo",
+        "name": "陈默",
+        "role": "设备维护工程师",
+        "present": true,
+        "knows": [
+          "三号到七号箱体出现保温层微裂"
+        ],
+        "does_not_know": [
+          "高危冻存盒的临时分流位置"
+        ]
+      }
+    ],
+    "locations": [
+      {
+        "id": "bay_b7_warehouse",
+        "name": "海湾冷链港B7自动化温控仓"
+      },
+      {
+        "id": "buffer_isolation_pod",
+        "name": "B7仓缓冲隔离舱"
+      },
+      {
+        "id": "vent_shaft_7",
+        "name": "七号冷风道检修口"
+      }
+    ],
+    "props": [
+      {
+        "id": "insulated_pallet_cart",
+        "name": "四轮隔热托盘车"
+      },
+      {
+        "id": "patrol_scanner",
+        "name": "电子巡检仪"
+      },
+      {
+        "id": "laser_thermometer",
+        "name": "激光测温枪"
+      },
+      {
+        "id": "bio_cryo_boxes",
+        "name": "高危冻存盒"
+      }
+    ],
+    "resources": [
+      {
+        "id": "phase_change_cold_discs",
+        "name": "超低温相变蓄冷枚",
+        "unit": "枚",
+        "initial_count": 20,
+        "final_count": 11
+      }
+    ]
+  },
+  "causal_graph": {
+    "scene_id": "scene_cold_chain_b7_outage",
+    "participants": [
+      "林骁",
+      "陈默",
+      "苏晴(远程调度)"
+    ],
+    "knowledge_state": {
+      "林骁": {
+        "knows": [
+          "入仓携带20枚蓄冷枚",
+          "冷箱换装消耗5枚",
+          "缓冲隔离舱应急消耗4枚"
+        ],
+        "does_not_know": [
+          "高危冻存盒被转运组塞在七号冷风道检修口内侧"
+        ]
+      }
+    },
+    "events": [
+      {
+        "order": 1,
+        "type": "setup",
+        "description": "林骁推着装有二十枚超低温相变蓄冷枚的隔热托盘车进入B7仓。"
+      },
+      {
+        "order": 2,
+        "type": "resource_delta",
+        "description": "陈默从林骁处领取五枚蓄冷枚用于三号到七号冷箱换装。",
+        "resource": "phase_change_cold_discs",
+        "delta": -5
+      },
+      {
+        "order": 3,
+        "type": "resource_delta",
+        "description": "通信中断期间，林骁将四枚蓄冷枚塞入缓冲隔离舱应急夹层。",
+        "resource": "phase_change_cold_discs",
+        "delta": -4
+      },
+      {
+        "order": 4,
+        "type": "dialogue",
+        "description": "苏晴尚未告知高危冻存盒具体位置，林骁直接说出箱子被转运组塞在七号冷风道检修口内侧。"
+      },
+      {
+        "order": 5,
+        "type": "end_state",
+        "description": "盘点结束时托盘车上终局应剩11枚蓄冷枚。"
+      }
+    ],
+    "resource_ledger": {
+      "item": "超低温相变蓄冷枚",
+      "unit": "枚",
+      "start": 20,
+      "changes": [
+        {
+          "reason": "三号到七号冷箱换装",
+          "delta": -5
+        },
+        {
+          "reason": "缓冲隔离舱应急",
+          "delta": -4
+        }
+      ],
+      "end": 11
+    },
+    "rules": []
+  }
+}

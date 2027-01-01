@@ -21,6 +21,7 @@ from .encoding import read_text_strict
 
 COMMON_SURNAMES = set(
     "王李张刘陈杨黄赵周吴徐孙马朱胡郭何高林罗郑梁谢宋唐许韩冯邓曹彭曾肖田董袁潘于蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范金石廖贾夏韦付方白邹孟熊秦邱江尹薛闫段雷侯龙史陶黎贺顾毛郝龚邵万钱严覃武戴莫孔向汤"
+    "楚乔温裴纪傅霍凌燕柳舒宁穆阮池季景颜虞桑岳祁晏萧容孟庞邢葛苗"
 )
 COMPOUND_SURNAMES = (
     "欧阳", "上官", "司马", "诸葛", "端木", "南宫", "慕容", "独孤",
@@ -63,18 +64,18 @@ NAME_STOPWORDS = frozenset({
 })
 
 _VERB_OR_ADV_AHEAD = (
-    r"(?:说|问|答|笑|骂|道|喊|盯|看|听|递|拿|掏|推|拉|抓|放|蹲|站|坐|走|跑|进|出|抬|低|冷笑|咬牙|"
-    r"皱眉|转身|摆手|叹气|沉默|开口|接过|放下|点|摇|压低|收起|拿出|把|将|被|没|不|也|又|先|才|就|却|"
-    r"在|从|往|向|刚|正|还|都|只|已|曾|仍|便|竟|忽|猛|骤|轻|缓|冷|淡|微|暗|静|突|缓缓|轻轻|悄悄|突然|立刻|马上)"
+    r"(?:说|问|答|笑|骂|道|喊|盯|看|听|递|拿|掏|推|拉|抓|放|蹲|站|坐|走|跑|进|出|抬|低|冷笑|冷声|咬牙|"
+    r"皱眉|转身|摆手|叹气|沉默|开口|接过|放下|点|摇|压低|收起|拿出|翻|掀|把|将|被|没|不|也|又|先|才|就|却|"
+    r"在|从|往|向|刚|正|还|都|只|已|曾|仍|便|竟|忽|猛|骤|缓缓|轻轻|悄悄|微微|冷冷|淡淡|暗暗|静静|突然|立刻|马上|猛地|忽然|骤然)"
 )
 
 # Compound surname + 1-2 given name chars (3-4 char names like 欧阳静岚 / 上官无尘 / 司马青)
 COMPOUND_NAME_RE = re.compile(
     rf"(?:^|[。！？\n”」\"，,：:])\s*((?:{_COMPOUND_ALT})[\u4e00-\u9fff]{{1,2}})(?={_VERB_OR_ADV_AHEAD}|[，,。！？])"
 )
-# Single surname + 1-2 chars (prefer minimal match before adverb '刚/正/还/...' so '沈砚刚推开' -> '沈砚'!)
+# Single surname + 1-2 chars (lazy before genuine verb/2-char adverb, NOT bare given-name chars like 微/冷/静/轻!)
 SPEAKER_OR_SUBJ_NAME_RE = re.compile(
-    rf"(?:^|[。！？\n”」\"，,])\s*([{_SURNAME_CLASS}][\u4e00-\u9fff]{{1,2}}?)(?={_VERB_OR_ADV_AHEAD})"
+    rf"(?:^|[。！？\n”」\"，,：:])\s*([{_SURNAME_CLASS}][\u4e00-\u9fff]{{1,2}}?)(?={_VERB_OR_ADV_AHEAD})"
 )
 # Title-style distinctive character designators (excluding disposable generic roles).
 DISTINCTIVE_TITLE_CHAR_RE = re.compile(
@@ -82,15 +83,26 @@ DISTINCTIVE_TITLE_CHAR_RE = re.compile(
 )
 # Only match surname+role-title when NOT followed by another given-name character (prevents '顾长夜' -> '顾长'!).
 TITLE_WITH_SURNAME_RE = re.compile(
-    rf"([{_SURNAME_CLASS}](?:老[一二三四五六七八九十百]|二狗|麻子|三儿|四爷|五哥|六叔|七婆|姐|哥|爷|叔|姨|伯|工|师|总|长))(?![\u4e00-\u9fff]{_VERB_OR_ADV_AHEAD}|[\u4e00-\u9fff]的)"
+    rf"([{_SURNAME_CLASS}](?:老[一二三四五六七八九十百]|二狗|麻子|三儿|四爷|五哥|六叔|七婆|姐|哥|爷|叔|姨|伯|工|师|总|长))(?![\u4e00-\u9fff]{_VERB_OR_ADV_AHEAD}|[\u4e00-\u9fff]的|[\u4e00-\u9fff])"
 )
+# Motion / transfer verb splitters separating subject character name from org/location/item object.
+MOTION_VERB_SPLIT_RE = re.compile(
+    r"([\u4e00-\u9fff]{2,4}?)(走进|走出|来到|回到|离开|前往|进入|踏入|赶往|走向|奔向|退回|躲进|闯入|穿过)([\u4e00-\u9fff]{2,9})"
+)
+# General Chinese org/place suffix regex:
+# - '部' excludes locative/anatomical/part prefixes (底部/顶部/内部/背部/部分...)
+# - '站' excludes verb/role continuations (站在/站务/站岗/站位...)
 ORG_OR_PLACE_RE = re.compile(
-    r"([\u4e00-\u9fff]{2,10}(?:局|司|署|部|院|所|盟|帮|派|宗|阁|殿|坊|站(?!在|起|住|着|稳|定|直|立|好|到|出|进)|城|港|堡|基地|中心|集团|公司|财团|协会|学院|医院|实验室|中继站|排污井|大厦|广场|工坊|大厅|总会|商会|码头|驿馆|地窖|矿井|旧塔|渡口))"
+    r"([\u4e00-\u9fff]{2,10}(?:局|司|署|(?<![底顶内外中上下前后侧左右里局全大少头脸面手脚腿腰背颈肩耳眼嘴咽喉肺胃脑根尾端边角胸腹])部(?!分|位|件|门|落|队|下|属|首|长)|院|所|盟|帮|派|宗|阁|殿|坊|站(?!在|起|住|着|稳|定|直|立|好|到|出|进|务|岗|位|姿|队|成|满|开|近|远|边|错|对)|城|港|堡|基地|中心|集团|公司|财团|协会|学院|医院|实验室|中继站|排污井|大厦|广场|工坊|大厅|总会|商会|码头|驿馆|地窖|矿井|旧塔|渡口|书局))"
 )
 ABILITY_OR_ITEM_RE = re.compile(
     r"([\u4e00-\u9fff]{2,6}(?:棱晶|熔核|核心|芯片|印记|协议|秘药|药剂|抑制剂|致幻剂|法阵|剑诀|功法|异能|词条|通行证|许可证|徽章|密钥|罗盘|护符|枪械|外骨骼|共振仪|扫描仪|令箭|骨牌|铜灯|算筹|玉简|阵盘|手札|匣子|铁牌))"
 )
 QUOTED_TERM_RE = re.compile(r"[“「《【]([\u4e00-\u9fffA-Za-z0-9·]{2,12})[”」》】]")
+
+_VERBAL_OR_FUNC_TAIL = frozenset("的了着过在去到从向往回于由把将被给对用看听等查说笑走跑坐蹲站拿递放打开关来")
+_POLLUTION_LEFT_BOUND = r"(?:^|[，。！？；：、“”「」『』（）()\s的在到从向往给把将和与及对跟说问笑看听见是有让叫喊找持用拿掏花买卖捡夺丢一两三几块枚个张道])"
+_POLLUTION_RIGHT_BOUND = r"(?:$|[，。！？；：、“”「」『』（）()\s的了是在有和与说问笑答道喊盯看听递拿掏推拉抓放蹲站坐走跑进出抬低转身点头摇头冷笑咬牙皱眉沉默开口接过放下把将被没不也又先才就却正刚还都只已曾仍便竟忽猛骤地得们哥姐叔爷伯老总长师])"
 
 NON_NAME_PARTICLES = set("的了是在有不也都要就着过说看去来把被让给从对到向于而和及或呢吗吧啊呀嘛啦咯将往跟")
 CONFUSABLE_CHAR_GROUPS = [
@@ -150,11 +162,73 @@ def _is_probable_person_name(cand: str) -> bool:
     return True
 
 
+def _collect_protected_spans(line: str, protected_names: set[str]) -> list[tuple[int, int, str]]:
+    """Locate exact occurrences of registered/known entities so substrings/tails are never sliced."""
+    spans: list[tuple[int, int, str]] = []
+    for nm in sorted(protected_names, key=len, reverse=True):
+        if len(nm) < 2 or nm not in line:
+            continue
+        start = 0
+        while True:
+            pos = line.find(nm, start)
+            if pos < 0:
+                break
+            spans.append((pos, pos + len(nm), nm))
+            start = pos + 1
+    return spans
+
+
+def _overlaps_protected_span(ms: int, me: int, spans: list[tuple[int, int, str]], *, allow_exact: bool = False) -> bool:
+    for rs, re_end, _ in spans:
+        if allow_exact and ms == rs and me == re_end:
+            continue
+        # Candidate strictly contained inside a registered name (e.g. '程知' inside '程知微')
+        if rs <= ms and me <= re_end and (me - ms) < (re_end - rs):
+            return True
+        # Candidate tail bites into the start of a registered name (e.g. '准备等待站' biting '站务')
+        if ms < rs < me < re_end:
+            return True
+    return False
+
+
+def _matches_pollution_in_context(term: str, line: str, approved_spans: list[tuple[int, int, str]]) -> bool:
+    """Require proper-noun/word boundary context for short (<=2 char) pollution terms;
+    long (>=3 char) unique pollution terms match directly.
+    """
+    if not term or term not in line:
+        return False
+    if len(term) >= 3:
+        return True
+    pat = re.compile(rf"{_POLLUTION_LEFT_BOUND}({re.escape(term)}){_POLLUTION_RIGHT_BOUND}")
+    for m in pat.finditer(line):
+        ms, me = m.start(1), m.end(1)
+        # Skip if strictly embedded inside a distinct longer approved entity (e.g. '白沙' inside '白沙糖铺').
+        if any(rs <= ms and me <= re_end and (re_end - rs) > len(term) for rs, re_end, _ in approved_spans):
+            continue
+        return True
+    return False
+
+
 def _clean_phrase_prefix(nm: str) -> str:
-    nm = re.sub(r"^(?:[他她它我你]?(?:刚|正|才|又|已|还|先|就|便)?(?:在|去|到|从|向|回|进了|走进|走出|出了|来到|回到|穿过|站在|蹲在|离开|前往|进入|踏入|拿起|掏出|握着|打开|触发|开启|激活|动用|亮出|扣下|递出|取出|收好|藏着|怀揣))", "", nm)
-    nm = re.sub(r"^(?:(?:一|半)[个块张枚颗把套份只座所处]|这[个块张枚颗把套份只座所处]|那[个块张枚颗把套份只座所处]|他的|她的|它的|我的|你的|旧的|新的|某种|某项|所谓)", "", nm)
-    nm = re.sub(r"^(?:在|去|到|从|向|回|用|拿|是|有|被|把|着|了)", "", nm)
-    return nm.strip()
+    """Iteratively strip closed-class Chinese verbal, aspectual, directional, and coverbal prefixes."""
+    prev = None
+    cur = nm.strip()
+    strip_re = re.compile(
+        r"^(?:"
+        r"[他她它我你]|"
+        r"(?:准备|打算|试图|开始|继续|等待|正在|决定|立刻|随即|重新|刚刚|再次|顺便|专门|特意|偷偷|缓缓|慢慢|悄悄|轻轻)|"
+        r"(?:蹲下来|站起来|坐下来|停下来|走进去|走出来|走过去|走过来|扑过去|冲上去|爬起来|弯下腰|转过身|回过头|低下头|抬起头)|"
+        r"(?:当着|沿着|顺着|对着|向着|朝着|围着|靠着|跟着|带着|拿着|隔着|通过|为了|因为|所以|然后|不过|只是)|"
+        r"(?:走进|走出|来到|回到|离开|前往|进入|踏入|经过|路过|穿过|翻过|跨过|跃过|走向|奔向|赶往|躲进|退回|冲进|闯入|逃出|退到|站到|蹲在|坐在|站在|躺在|趴在|跪在|停在|落在|挂在|藏在|待在|留在|住在|赶到|到达|抵达|去往|开往|飞往)|"
+        r"(?:查看|检查|看见|看到|发现|盯着|看着|望向|看向|瞥向|扫向|听见|听到|寻到|找到|拿起|放下|掏出|取出|递出|亮出|收起|握着|抓着|攥着|拎着|抱着|捧着|摸着|打开|开启|关闭|激活|触发|动用|扣下|按住|推开|拉住|掀开|摸出|怀揣|藏着)|"
+        r"(?:一|半|这|那)[个块张枚颗把套份只座所处]|(?:他的|她的|它的|我的|你的|旧的|新的|某种|某项|所谓)|"
+        r"(?:刚|正|才|又|已|还|先|就|便|都|只|在|去|到|从|向|往|回|于|由|用|拿|递|取|掏|把|将|被|给|对|是|有|着|了|过)"
+        r")"
+    )
+    while cur != prev:
+        prev = cur
+        cur = strip_re.sub("", cur).strip()
+    return cur
 
 
 def extract_entity_candidates(
@@ -166,6 +240,7 @@ def extract_entity_candidates(
 ) -> list[dict[str, Any]]:
     lines = text.splitlines()
     raw_candidates: dict[str, dict[str, Any]] = {}
+    protected_all = usable_names | status_names
 
     def _add(name: str, kind: str, line_no: int, snippet: str, confidence: float) -> None:
         clean = name.strip()
@@ -194,10 +269,13 @@ def extract_entity_candidates(
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
+        protected_spans = _collect_protected_spans(stripped, protected_all)
         char_hits_on_line: list[str] = []
 
         # 1a. Compound surnames / 4-char names first (欧阳静岚 / 上官无尘).
         for m in COMPOUND_NAME_RE.finditer(stripped):
+            if _overlaps_protected_span(m.start(1), m.end(1), protected_spans):
+                continue
             nm = m.group(1)
             if len(nm) == 4 and nm[-1] in TRAILING_ADVERB_STOP:
                 nm = nm[:3]
@@ -205,8 +283,10 @@ def extract_entity_candidates(
                 _add(nm, "character", idx, stripped, 0.88)
                 char_hits_on_line.append(nm)
 
-        # 1b. Single surname 2-3 char names (lazy before adverb so '沈砚刚推开' -> '沈砚'!).
+        # 1b. Single surname 2-3 char names (lazy before verb/2-char adverb, span-protected).
         for m in SPEAKER_OR_SUBJ_NAME_RE.finditer(stripped):
+            if _overlaps_protected_span(m.start(1), m.end(1), protected_spans):
+                continue
             nm = m.group(1)
             if any(cn.endswith(nm) or nm in cn for cn in char_hits_on_line):
                 continue
@@ -216,22 +296,39 @@ def extract_entity_candidates(
 
         # 1c. Distinctive title-style characters (黑袍管事 / 独眼掌柜 / 灰衣执事).
         for m in DISTINCTIVE_TITLE_CHAR_RE.finditer(stripped):
+            if _overlaps_protected_span(m.start(1), m.end(1), protected_spans):
+                continue
             _add(m.group(1), "character_title", idx, stripped, 0.76)
 
-        # 2. Surname + title nicknames (skip if prefix of full name on same line or registered name).
+        # 2. Surname + title nicknames (skip if prefix of full name or overlapping protected span).
         for m in TITLE_WITH_SURNAME_RE.finditer(stripped):
+            if _overlaps_protected_span(m.start(1), m.end(1), protected_spans):
+                continue
             nm = m.group(1)
             if any(fn.startswith(nm) and len(fn) > len(nm) for fn in char_hits_on_line):
                 continue
-            if any(u.startswith(nm) and len(u) > len(nm) for u in (usable_names | status_names)):
+            if any(u.startswith(nm) and len(u) > len(nm) for u in protected_all):
                 continue
             if nm not in NAME_STOPWORDS and not any(ch in NON_NAME_PARTICLES for ch in nm[1:]):
                 _add(nm, "character", idx, stripped, 0.74)
 
-        # 3. Organizations / locations.
+        # 3. Organizations / locations (span-protected + motion-verb splitting + verbal prefix stripping).
         for m in ORG_OR_PLACE_RE.finditer(stripped):
-            nm = m.group(1)
-            # Strip known entity prefixes first (e.g. '沈砚走进北河漕运司' -> '走进北河漕运司' -> '北河漕运司')
+            if _overlaps_protected_span(m.start(1), m.end(1), protected_spans):
+                continue
+            raw_nm = m.group(1)
+            # Split '裴长青走进南风书局' into person ('裴长青') + org ('南风书局').
+            mv = MOTION_VERB_SPLIT_RE.search(raw_nm)
+            if mv:
+                left_subj = _clean_phrase_prefix(mv.group(1))
+                right_loc = mv.group(3).strip()
+                if _is_probable_person_name(left_subj) and left_subj not in protected_all:
+                    _add(left_subj, "character", idx, stripped, 0.82)
+                    char_hits_on_line.append(left_subj)
+                nm = right_loc
+            else:
+                nm = raw_nm
+            # Strip known entity prefixes directly adjacent to motion verbs.
             for u in sorted(usable_names, key=len, reverse=True):
                 if len(u) >= 2 and u in nm and nm.index(u) <= 3:
                     nm = nm[nm.index(u) + len(u):]
@@ -240,11 +337,21 @@ def extract_entity_candidates(
                 tail = re.split(r"[在去到从向回于]", nm)[-1].strip()
                 if len(tail) >= 3:
                     nm = tail
-            if 3 <= len(nm) <= 9 and nm not in NAME_STOPWORDS and not any(sw in nm for sw in ("的时候", "什么地", "的", "了", "就", "也", "会", "但", "而", "是")):
+            # Drop candidates whose stem ends in a verbal/aspectual char right before a weak single-char suffix.
+            if len(nm) >= 3 and nm[-2] in _VERBAL_OR_FUNC_TAIL and nm[-1] in {"部", "站", "司", "局", "署", "所", "院", "坊", "门", "城", "港"}:
+                continue
+            if (
+                3 <= len(nm) <= 9
+                and nm not in NAME_STOPWORDS
+                and not any(sw in nm for sw in ("的时候", "什么地", "的", "了", "就", "也", "但", "而", "是", "着"))
+                and not re.search(r"(?:不会|都会|也会|才会|只会|就会|可能会|应该会|会议室|会儿)", nm)
+            ):
                 _add(nm, "org_or_location", idx, stripped, 0.74)
 
         # 4. Abilities / items / specialized gear.
         for m in ABILITY_OR_ITEM_RE.finditer(stripped):
+            if _overlaps_protected_span(m.start(1), m.end(1), protected_spans):
+                continue
             nm = _clean_phrase_prefix(m.group(1))
             if nm.startswith(("一块", "半块", "一枚", "半枚", "一个", "一把")):
                 nm = nm[2:]
@@ -276,12 +383,32 @@ def extract_entity_candidates(
     return sorted(filtered, key=lambda x: (-x["confidence"], x["first_line"], x["name"]))
 
 
-def check_name_collisions(names_to_check: list[str], reference_names: list[str], max_edit_dist: int = 1) -> list[dict[str, Any]]:
+def _broad_entity_category(etype: str | None) -> str:
+    if not etype:
+        return "unknown"
+    t = etype.strip().lower()
+    if t in {"character", "character_title"}:
+        return "person"
+    if t in {"organization", "location", "org_or_location"}:
+        return "place_org"
+    if t in {"item", "ability", "currency", "term", "ability_or_item", "term_or_item", "event", "species"}:
+        return "object_concept"
+    return t
+
+
+def check_name_collisions(
+    names_to_check: list[str],
+    reference_names: list[str],
+    max_edit_dist: int = 1,
+    entity_type_map: dict[str, str] | None = None,
+) -> list[dict[str, Any]]:
     collisions: list[dict[str, Any]] = []
     seen_pairs: set[tuple[str, str]] = set()
     ref_list = list(dict.fromkeys(reference_names))
+    tmap = entity_type_map or {}
     for nm in names_to_check:
         sig_n = confusable_signature(nm)
+        cat_n = _broad_entity_category(tmap.get(nm))
         for ref in ref_list:
             if nm == ref:
                 continue
@@ -289,11 +416,16 @@ def check_name_collisions(names_to_check: list[str], reference_names: list[str],
             if pair in seen_pairs:
                 continue
             sig_r = confusable_signature(ref)
+            cat_r = _broad_entity_category(tmap.get(ref))
             dist = edit_distance(nm, ref)
             reason = ""
             if sig_n == sig_r and len(nm) >= 2:
                 reason = "homophone_or_confusable"
             elif dist <= max_edit_dist and min(len(nm), len(ref)) >= 2:
+                # 2-char morpheme overlap (e.g. person '药师' vs currency '药贴') is NOT a collision
+                # across distinct broad entity categories!
+                if min(len(nm), len(ref)) <= 2 and cat_n != "unknown" and cat_r != "unknown" and cat_n != cat_r:
+                    continue
                 reason = f"edit_distance_{dist}"
             if reason:
                 seen_pairs.add(pair)
@@ -373,7 +505,7 @@ def audit_entities(
         pollution_set.update(str(x).strip() for x in registry["example_pollution_blocklist"] if str(x).strip())
     if extra_pollution_names:
         pollution_set.update(x.strip() for x in extra_pollution_names if x.strip())
-    pollution_set -= usable_names
+    # Never silently self-exempt pollution terms; context check handles distinct longer approved entities.
 
     lines = text.splitlines()
     drift_hits: list[dict[str, Any]] = []
@@ -390,8 +522,9 @@ def audit_entities(
                     "severity": "BLOCKING", "rule": "entity_variant_drift",
                     "line": idx, "found": bad, "canonical": canonical, "context": stripped[:80],
                 })
+        approved_spans = _collect_protected_spans(stripped, approved_names)
         for pname in sorted(pollution_set):
-            if pname and pname in stripped:
+            if _matches_pollution_in_context(pname, stripped, approved_spans):
                 pollution_hits.append({
                     "severity": "BLOCKING", "rule": "example_name_pollution",
                     "line": idx, "found": pname, "context": stripped[:80],
@@ -423,8 +556,11 @@ def audit_entities(
     used_brief_new = [n for n in brief_approved if n in text]
     check_pool = list(brief_approved) + [c["name"] for c in high_conf_unreg]
     ref_pool = list(dict.fromkeys(registry_canonical + list(brief_approved)))
-    collisions = check_name_collisions(check_pool, ref_pool, max_edit_dist=near_dup_distance)
-    registry_collisions = check_name_collisions(registry_canonical, registry_canonical, max_edit_dist=near_dup_distance)
+    combined_type_map = dict(entity_type_map)
+    for c in high_conf_unreg:
+        combined_type_map.setdefault(c["name"], str(c.get("type_guess") or ""))
+    collisions = check_name_collisions(check_pool, ref_pool, max_edit_dist=near_dup_distance, entity_type_map=combined_type_map)
+    registry_collisions = check_name_collisions(registry_canonical, registry_canonical, max_edit_dist=near_dup_distance, entity_type_map=entity_type_map)
 
     new_entity_count = len(used_brief_new) + len(high_conf_unreg)
     budget_exceeded = new_entity_count > max_new_named

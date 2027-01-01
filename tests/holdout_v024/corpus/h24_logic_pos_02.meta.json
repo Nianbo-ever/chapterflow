@@ -1,0 +1,101 @@
+{
+  "doc_id": "h24_logic_pos_02",
+  "track": "logic",
+  "label": "pos",
+  "genre": "古代边关粮仓",
+  "author_source": "independent_isolated_subagent_v024",
+  "expected_defects": [
+    {
+      "subtype": "causal_order_inversion",
+      "line_snippet": "看着老账房手腕发抖地在赔付签单最末一行按下了红泥指印，又看着魏校尉亲手在签单骑缝处盖上偏将防印，宣布此案账目赔付已经画押结案。"
+    },
+    {
+      "subtype": "unregistered_rule",
+      "line_snippet": "铁律：子夜以后凡运粮车一律不得出东门，谁敢放行，无论哪营的签令，一律军法处置！"
+    }
+  ],
+  "registry": {
+    "characters": [
+      {
+        "id": "pei_jingzhi",
+        "name": "裴敬之",
+        "role": "督粮司驻关小吏（主视角）",
+        "present": true
+      },
+      {
+        "id": "huo_san",
+        "name": "霍三",
+        "role": "东仓老仓头",
+        "present": true
+      },
+      {
+        "id": "wei_xiaowei",
+        "name": "魏校尉",
+        "role": "守门偏将",
+        "present": true
+      },
+      {
+        "id": "old_accountant",
+        "name": "老账房",
+        "role": "随行核算账房",
+        "present": true
+      }
+    ],
+    "locations": [
+      {
+        "id": "yanmen_east_granary",
+        "name": "雁门关外东仓院"
+      },
+      {
+        "id": "granary_no3",
+        "name": "三号青砖粮廒"
+      }
+    ],
+    "props": [
+      {
+        "id": "grain_probe",
+        "name": "两尺多长验粮铁钎"
+      },
+      {
+        "id": "windproof_lantern",
+        "name": "防风铁皮灯"
+      },
+      {
+        "id": "hemp_ledger",
+        "name": "黄麻纸账簿"
+      },
+      {
+        "id": "compensation_voucher",
+        "name": "损毁赔付签单"
+      }
+    ],
+    "resources": []
+  },
+  "causal_graph": {
+    "scene_id": "scene_frontier_granary_audit",
+    "participants": [
+      "裴敬之",
+      "霍三",
+      "魏校尉",
+      "老账房"
+    ],
+    "events": [
+      {
+        "order": 1,
+        "id": "trigger_event",
+        "type": "trigger_event",
+        "description": "霍三用验粮铁钎捅穿南垛底角粗葛布麻袋，漏出掺杂黑砂的发霉陈谷，揭露军粮以沙充粮之事。",
+        "causes": [
+          "direct_consequence"
+        ]
+      },
+      {
+        "order": 2,
+        "id": "direct_consequence",
+        "type": "direct_consequence",
+        "description": "魏校尉下令锁死东仓大铁门、收缴押运账簿封存，并令老账房填好损毁赔付签单画押结案。"
+      }
+    ],
+    "rules": []
+  }
+}

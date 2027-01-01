@@ -87,13 +87,56 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _resolve_approval_secret(approval_key: str | None) -> str:
-    key = (approval_key if approval_key is not None else os.environ.get("CHAPTERFLOW_APPROVAL_SECRET", "")).strip()
+WEAK_APPROVAL_KEYS = frozenset({
+    "test", "secret", "password", "12345678", "87654321", "00000000", "default", "changeme", "chapterflow",
+})
+
+
+def _resolve_approval_secret(approval_key: str | None, *, project_root: Path | None = None) -> tuple[str, str]:
+    """Resolve host-isolated approval secret and binding mode.
+
+    Precedence:
+    1) explicit `approval_key` argument
+    2) `CHAPTERFLOW_APPROVAL_KEY_FILE` (strictly OUTSIDE project_root and SKILL_DIR!)
+    3) `CHAPTERFLOW_APPROVAL_SECRET` env var
+    Never hardcoded in repository; weak/placeholder keys are rejected.
+    """
+    from .config import SKILL_DIR
+
+    mode = "explicit_arg"
+    key = ""
+    if approval_key is not None:
+        key = approval_key.strip()
+        mode = "explicit_arg"
+    else:
+        key_file_env = os.environ.get("CHAPTERFLOW_APPROVAL_KEY_FILE", "").strip()
+        if key_file_env:
+            kf = Path(key_file_env).expanduser().resolve()
+            if kf == SKILL_DIR.resolve() or SKILL_DIR.resolve() in kf.parents:
+                raise InvalidStateTransitionError("host approval key file MUST reside outside SKILL_DIR")
+            if project_root is not None:
+                pr = project_root.resolve()
+                if kf == pr or pr in kf.parents:
+                    raise InvalidStateTransitionError("host approval key file MUST reside outside project_root")
+            if not kf.is_file():
+                raise InvalidStateTransitionError("CHAPTERFLOW_APPROVAL_KEY_FILE does not exist")
+            key = read_text_strict(kf).strip()
+            mode = "key_file"
+        else:
+            key = os.environ.get("CHAPTERFLOW_APPROVAL_SECRET", "").strip()
+            mode = "env"
+
     if len(key) < 8:
         raise InvalidStateTransitionError(
-            "host approval binding secret required (>=8 chars via CHAPTERFLOW_APPROVAL_SECRET or approval_key)"
+            "host approval binding secret required (>=8 chars via CHAPTERFLOW_APPROVAL_KEY_FILE, CHAPTERFLOW_APPROVAL_SECRET, or approval_key)"
         )
-    return key
+    if key.lower() in WEAK_APPROVAL_KEYS or len(set(key)) < 4:
+        raise InvalidStateTransitionError("host approval secret rejected: weak or low-entropy placeholder key")
+    return key, mode
+
+
+def _key_fingerprint(key: str) -> str:
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
 
 
 def sign_state_record(rec: dict[str, Any], approval_key: str) -> str:
@@ -259,11 +302,14 @@ def build_next_chapter_state(
         rec["promote_count"] = int(rec.get("promote_count", 0)) + 1
 
     # Always sign state records for approved/promoted/published (and whenever approval secret is supplied).
-    if new_status in {"approved", "promoted", "published"}:
-        secret = _resolve_approval_secret(approval_key)
-        rec["state_signature"] = sign_state_record(rec, secret)
-    elif (approval_key or os.environ.get("CHAPTERFLOW_APPROVAL_SECRET", "")).strip():
-        secret = _resolve_approval_secret(approval_key)
+    has_env_secret = bool(
+        (approval_key or "").strip()
+        or os.environ.get("CHAPTERFLOW_APPROVAL_KEY_FILE", "").strip()
+        or os.environ.get("CHAPTERFLOW_APPROVAL_SECRET", "").strip()
+    )
+    if new_status in {"approved", "promoted", "published"} or has_env_secret:
+        secret, bind_mode = _resolve_approval_secret(approval_key, project_root=project_root)
+        rec["host_approval_binding"] = {"mode": bind_mode, "key_id": _key_fingerprint(secret)}
         rec["state_signature"] = sign_state_record(rec, secret)
 
     return rec
@@ -326,10 +372,15 @@ def verify_approved_chapter(
         raise InvalidStateTransitionError(
             f"no persisted state record found for chapter {chapter_number}; must start at 'idea', be reviewed, and approved"
         )
-    secret = _resolve_approval_secret(approval_key)
+    secret, _ = _resolve_approval_secret(approval_key, project_root=project_root)
     if not verify_state_signature(rec, secret):
         raise InvalidStateTransitionError(
             f"state file HMAC signature missing or invalid for chapter {chapter_number} (tampered or unsigned)"
+        )
+    binding = rec.get("host_approval_binding")
+    if isinstance(binding, dict) and binding.get("key_id") and binding["key_id"] != _key_fingerprint(secret):
+        raise InvalidStateTransitionError(
+            f"host approval key fingerprint mismatch for chapter {chapter_number}"
         )
     _validate_history_and_promote_count(rec, chapter_number)
 

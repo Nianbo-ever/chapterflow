@@ -1,0 +1,21 @@
+{
+  "doc_id": "h24_met_pos_03",
+  "track": "metaphor",
+  "label": "pos",
+  "genre": "玄幻秘境对峙",
+  "author_source": "independent_isolated_subagent_v024",
+  "expected_defects": [
+    {
+      "subtype": "mixed_source_domain_and_image_stacking",
+      "line_snippet": "阴九袖中魔音骤起，恐惧的潮水与刺骨的寒冰同时涌来，毒蛇与巨浪在顾辞胸口疯狂咆哮，几乎要把他的五脏六腑绞成一团滚烫的铁屑。"
+    },
+    {
+      "subtype": "mixed_source_domain_and_image_stacking",
+      "line_snippet": "顾辞咬破舌尖，丹田里残存的灵力化作狂风与怒涛，却又在经脉狭窄处撞成漫天飞舞的利刃与碎石，将那股阴冷的诅咒一寸寸碾成黑灰。"
+    },
+    {
+      "subtype": "mixed_source_domain_and_image_stacking",
+      "line_snippet": "杀意凝成沉重的铁锚砸进识海，枯藤与惊雷顺着脊椎疯长炸裂，逼得阴九脚下的青石板寸寸龟裂。"
+    }
+  ]
+}

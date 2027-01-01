@@ -1,0 +1,18 @@
+{
+  "doc_id": "h24_entity_neg_02",
+  "track": "entity",
+  "label": "neg",
+  "genre": "现代地铁维修夜班",
+  "author_source": "independent_isolated_subagent_v024",
+  "expected_defects": [],
+  "registry": {
+    "characters": [
+      "沈知微",
+      "陆明冷"
+    ],
+    "locations": [
+      "老渡口站"
+    ],
+    "currencies": []
+  }
+}

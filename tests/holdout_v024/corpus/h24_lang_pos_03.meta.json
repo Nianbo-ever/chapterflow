@@ -1,0 +1,17 @@
+{
+  "doc_id": "h24_lang_pos_03",
+  "track": "language",
+  "label": "pos",
+  "genre": "现代物流调度中心",
+  "author_source": "independent_isolated_subagent_v024",
+  "expected_defects": [
+    {
+      "subtype": "incomplete_dialogue",
+      "line_snippet": "“其实，那。”"
+    },
+    {
+      "subtype": "ill_formed_sentence",
+      "line_snippet": "陆沉盯着后台不断滚动的延误预警，他根本他不想承认这套新上的智能排线模型在极端天气下完全失灵了。"
+    }
+  ]
+}

@@ -82,8 +82,40 @@
       },
       "additionalProperties": false
     },
-    "permissions_default_allow": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-    "permissions_default_deny": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+    "permissions_default_allow": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "context:chat",
+          "context:project:read",
+          "context:obsidian:read",
+          "draft:write",
+          "project:memory:propose",
+          "project:memory:write",
+          "chapter:promote",
+          "obsidian:write",
+          "external:publish"
+        ]
+      }
+    },
+    "permissions_default_deny": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "context:chat",
+          "context:project:read",
+          "context:obsidian:read",
+          "draft:write",
+          "project:memory:propose",
+          "project:memory:write",
+          "chapter:promote",
+          "obsidian:write",
+          "external:publish"
+        ]
+      }
+    }
   },
   "additionalProperties": false
 }

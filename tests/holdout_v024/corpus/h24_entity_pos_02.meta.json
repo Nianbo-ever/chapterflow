@@ -1,0 +1,35 @@
+{
+  "doc_id": "h24_entity_pos_02",
+  "track": "entity",
+  "label": "pos",
+  "genre": "赛博修理铺",
+  "author_source": "independent_isolated_subagent_v024",
+  "expected_defects": [
+    {
+      "subtype": "new_character_single_surname",
+      "expected_name": "顾寒"
+    },
+    {
+      "subtype": "new_organization",
+      "expected_name": "北曜重工"
+    },
+    {
+      "subtype": "new_item",
+      "expected_name": "灰烬芯片"
+    }
+  ],
+  "registry": {
+    "characters": [
+      "陈默",
+      "林七"
+    ],
+    "locations": [
+      "铁锈义体铺"
+    ],
+    "currencies": [
+      "信用点"
+    ],
+    "organizations": [],
+    "items": []
+  }
+}

@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.2.4] - 2027-01-01
+### Added
+- **`tests/regression_v023/run_regression_v023.py`**：将已暴露的 160 篇语料正式改称 `regression_v023`（原 `tests/holdout_v023/run_frozen_holdout_v023.py` 保留为弃用转发壳），纳入 `chapterflow.py eval`，并在任意轨道 `FPR > --max-fpr`（默认 `0.10`）或 `FNR > --max-fnr`（默认 `0.05`）时返回非零退出码。
+- **全新外部隔离 32 篇长章盲测**（`tests/holdout_v024/run_holdout_v024.py`、`tests/holdout_v024/corpus/`、`docs/audits/v024-frozen-rule-hashes.json`、`docs/audits/v024-blind-holdout-report.json`）：规则哈希在语料创作前锁定，由 8 个隔离作者子智能体创作 4 轨 ×（4 阳 + 4 多样化阴）= 32 篇非模板长章（1,606–1,961 纯字），首次盲测结果如实报告且未调参。
+- **v0.2.4 绕过与机制回归测试**（`tests/unit/test_safety.py` `test_38`–`test_44`）：覆盖多词共现事件对账与置信度、实体 span/后缀/跨类别碰撞/污染词词界、配置强制 deny/枚举/零重叠、Brief 反自我批准与外部宿主密钥文件隔离、`promote`/`sync` 强制真实 `--packet`+`--evidence`、路由对象级作用域与 `stage_plan`、`write` 模式未来风险原文隔离、`regression_v023` FPR 超阈值非零退出。
+- **36 组双版本真实盲评包**：通过 12 个隔离写手生成全部 72 章（`v01` baseline vs `v02` Writer Packet），经 `secrets.SystemRandom()` 随机洗牌输出至外部目录，映射与自动化门禁对比诊断文件独立封存；人工评分表为空，维持 `UNVERIFIED_PENDING_HUMAN_REVIEW`。
+
+### Changed
+- **`scripts/lib/reconcile.py`（通用多词共现对账）**：抽取 `entities`/`actions`/`objects`/`exact_phrases` 角色签名，增加段落级文档频率（DF）背景词抑制；仅在满足多词共现（`confidence >= 0.70`）且锚点互不重叠时触发 `event_order_mismatch`，输出完整 `event_anchors` 证据与置信度；补充无标点长复合短语与数字量词切分。
+- **`scripts/lib/entities.py`（通用尾字黏连/截断/碰撞/污染词界修复）**：增加已登记/已知实体 span 重叠保护（防止 `程知微` 截断或 `站务` 尾字被吞）；扩展闭合类动词/趋向补语/介词前缀剥离与运动动词主宾拆分（如 `裴长青走进南风书局`）；对单字后缀 `部`/`站` 实施空间/身体/动词/岗位语境消歧；移除 `_VERB_OR_ADV_AHEAD` 中易误伤人名的单字副词（`微/轻/缓/冷/淡/暗/静/突`）；修正 `"会"` 子串误杀 `"协会/商会/总会"` 的缺陷；2 字 `edit_distance_1` 仅在同大类实体间报碰撞；2 字及以下污染词要求专名词界语境且跳过已登记更长实体内部。
+- **P1 可信闭环**：`schemas/defaults-config.schema.json` 与 `scripts/lib/config.py` 对 `permissions_default_allow`/`deny` 实施枚举、强制 deny 与零重叠校验；`scripts/lib/consistency.py` 增加 Brief 反自我批准（污染词、`candidate`/`retired`、`max_major > max_total`、白名单污染词）与 2 字污染词词界；`scripts/lib/state.py` 支持外部隔离 `CHAPTERFLOW_APPROVAL_KEY_FILE`（禁放 `project_root`/`SKILL_DIR` 内）、拒绝弱密钥并记录非敏 `host_approval_binding.key_id`；`promote_chapter.py` 与 `sync_obsidian.py`（非 `--allow-unconfirmed-proposal` 时）强制真实 `--packet` 与 `--evidence`；`scripts/lib/router.py` 新增对象级 `scoped_constraints` 与分阶段 `stage_plan`；`scripts/lib/chapter_utils.py` 与 `context_builder.py` 在 `write` 模式对未结构化未来风险执行原文隔离（占位符替换 + SHA-256 前缀，不再回显原文）。
+- **盲评汇总硬校验**（`tests/golden/run_golden_pipeline.py`）：`--summarize-scores` 在缺失/损坏/缺项 `--mapping` 时硬失败（`INVALID_MAPPING`），强制核验全表 `36×2=72` 完整度与防重复评分，并严格校验所有计数字段为非负整数且 `excess_metaphor_count <= metaphor_count`。
+- **`tests/integration/test_performance.py`**：补充 `import json` 并核验 `<1000ms` 性能目标与 `blocking=0`（明确如实记录 demo 跨段改写触发的 1 项 `REVIEW_REQUIRED`）。
+
+### Known Unresolved Issues (Frozen Rules / Pending Human Review)
+- `holdout_v024`（32 篇隔离外部盲测）首次暴露的中文数字解析盲区（`h24_logic_pos_03` 漏报等）、短词知识越界误报、`pronoun_distance_risk` 长章高误报及 1.02/1.04 密度卡线均按冻结原则保留，待后续版本迭代。
+- 36 组双版本人工盲评尚未由作者填写（`UNVERIFIED_PENDING_HUMAN_REVIEW`），不得宣称主观写作质量已证明提升。
+
 ## [0.2.3] - 2027-01-01
 ### Added
 - **规则冻结与 160 篇长篇盲测基线**（`docs/audits/v023-frozen-rule-hashes.json`、`tests/holdout_v023/run_frozen_holdout_v023.py`、`docs/audits/v023-frozen-holdout-report.json`）：冻结 `entities.py`/`language_integrity.py`/`metaphors.py`/`reconcile.py` SHA-256 后运行 4 轨 ×（20 阳 + 20 阴）= 160 篇（1,604–1,697 纯字）首次盲测，暴露 `reconcile.py`（`event_order_mismatch` 20/20 误报）与 `entities.py`（`底部`/`站务`/`程知微` 截断/人名机构黏连 20/20 误报与 2 处定位漏报）的真实系统性缺陷；本轮严格保持规则冻结未调参。

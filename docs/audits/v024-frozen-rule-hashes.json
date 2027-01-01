@@ -1,0 +1,22 @@
+{
+  "frozen_at": "2027-01-01T12:45:29.609830",
+  "policy": "Frozen BEFORE holdout_v024 authoring and first blind run. Do NOT modify or tune against holdout_v024 without renaming holdout_v024 to regression_v024.",
+  "files": {
+    "scripts/lib/entities.py": {
+      "sha256": "4d86dc9188d262d1318abd0d0b6edb03aaff9ea1e7536e8394d281b68a3f6cf2",
+      "bytes": 34767
+    },
+    "scripts/lib/language_integrity.py": {
+      "sha256": "17831b2932ee95b47db2b9a7d9ea6dbb3d08e5027264849377c8648a0df12755",
+      "bytes": 22303
+    },
+    "scripts/lib/metaphors.py": {
+      "sha256": "2ca8e2d4d912b2e82962c13adeda6c9203f52cfc576177d79e25938c66d5a694",
+      "bytes": 16111
+    },
+    "scripts/lib/reconcile.py": {
+      "sha256": "133beb050b9aab883207ec70dbdcbccfd931f0c22a2c5801125bc0b1829425a6",
+      "bytes": 27489
+    }
+  }
+}

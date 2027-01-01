@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -63,14 +64,22 @@ class TestPerformanceTargets(unittest.TestCase):
                 "--causal-graph", str(demo / "ch01_causal_graph.json"),
                 "--registry", str(demo / "entity_registry.json"),
                 "--brief", str(demo / "ch01_brief.json"),
-                "--target", "400", "--draft-mode",
+                "--target", "400", "--draft-mode", "--json",
             ],
             capture_output=True, text=True, encoding="utf-8",
         )
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertLess(elapsed_ms, 1000.0, f"single chapter check took {elapsed_ms:.1f}ms")
-        print(f"[PERF] single chapter check: {elapsed_ms:.1f}ms")
+        data = json.loads(proc.stdout)
+        # Verify performance AND zero deterministic blocking errors (paraphrased demo consequence may emit REVIEW_REQUIRED).
+        self.assertIn(proc.returncode, (0, 1), proc.stdout + proc.stderr)
+        blocking_total = sum(
+            s.get("report", {}).get("blocking_count", 0)
+            for s in data.get("stages", [])
+            if isinstance(s.get("report"), dict)
+        )
+        self.assertEqual(blocking_total, 0, proc.stdout)
+        print(f"[PERF] single chapter check: {elapsed_ms:.1f}ms (status={data.get('status')}, blocking={blocking_total})")
 
     def test_10000_notes_metadata_first_no_full_read(self) -> None:
         with tempfile.TemporaryDirectory() as td:

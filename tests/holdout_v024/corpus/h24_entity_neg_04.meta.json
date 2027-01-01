@@ -1,0 +1,18 @@
+{
+  "doc_id": "h24_entity_neg_04",
+  "track": "entity",
+  "label": "neg",
+  "genre": "现代社区医院夜诊",
+  "author_source": "independent_isolated_subagent_v024",
+  "expected_defects": [],
+  "registry": {
+    "characters": [
+      "林静安",
+      "徐志远"
+    ],
+    "locations": [
+      "槐树巷卫生所"
+    ],
+    "currencies": []
+  }
+}

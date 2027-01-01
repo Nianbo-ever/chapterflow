@@ -1,0 +1,8 @@
+{
+  "doc_id": "h24_lang_neg_01",
+  "track": "language",
+  "label": "neg",
+  "genre": "现代医疗与律政对话戏",
+  "author_source": "independent_isolated_subagent_v024",
+  "expected_defects": []
+}

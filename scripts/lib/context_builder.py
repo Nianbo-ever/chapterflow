@@ -16,6 +16,7 @@ from .chapter_utils import (
     extract_chapter_num,
     filter_future_lines,
     parse_chapter_range,
+    quarantine_unstructured_future_risks,
     scan_unstructured_future_risks,
     validate_chapter_num,
 )
@@ -607,15 +608,28 @@ def build_context(
     ctx_mode = "standard_memory" if has_std else ("cold_start_prose_only" if all_chapters else "fresh_project_no_context")
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
-    # Collect unstructured spoiler-cue risk hints in strict write mode (never silently pass!).
+    # Quarantine unstructured spoiler-cue raw text in strict write mode (NEVER echo raw spoilers!).
     unstructured_risks: list[dict[str, Any]] = []
     if mode == "write":
-        unstructured_risks.extend(scan_unstructured_future_risks(setting_excerpt, "memory/setting.md"))
-        unstructured_risks.extend(scan_unstructured_future_risks(ledger_info.get("character_status", ""), "memory/ledger.md"))
+        setting_excerpt, r_set = quarantine_unstructured_future_risks(setting_excerpt, "memory/setting.md")
+        unstructured_risks.extend(r_set)
+        clean_led, r_led = quarantine_unstructured_future_risks(ledger_info.get("character_status", ""), "memory/ledger.md")
+        ledger_info["character_status"] = clean_led
+        unstructured_risks.extend(r_led)
         if prev_anchor:
-            unstructured_risks.extend(scan_unstructured_future_risks(prev_anchor.get("tail_text", ""), "prev_anchor"))
+            clean_anc, r_anc = quarantine_unstructured_future_risks(prev_anchor.get("tail_text", ""), "prev_anchor")
+            prev_anchor["tail_text"] = clean_anc
+            clean_lp, _ = quarantine_unstructured_future_risks(prev_anchor.get("last_paragraph", ""), "prev_anchor_last")
+            prev_anchor["last_paragraph"] = clean_lp
+            unstructured_risks.extend(r_anc)
         for rs in recent_summaries:
-            unstructured_risks.extend(scan_unstructured_future_risks(rs.get("body", ""), f"summaries:ch{rs.get('chapter')}"))
+            clean_sb, r_sb = quarantine_unstructured_future_risks(rs.get("body", ""), f"summaries:ch{rs.get('chapter')}")
+            rs["body"] = clean_sb
+            unstructured_risks.extend(r_sb)
+        if unconfirmed_draft_note:
+            unconfirmed_draft_note, r_ud = quarantine_unstructured_future_risks(unconfirmed_draft_note, "unconfirmed_prev_draft_note")
+            unstructured_risks.extend(r_ud)
+        redacted_future_lines += sum(1 for rk in unstructured_risks if rk.get("quarantined"))
 
     packet: dict[str, Any] = {
         "schema_version": "2.3.0",
@@ -736,9 +750,9 @@ def render_context_markdown(packet: dict[str, Any]) -> str:
 
     if packet.get("unstructured_future_risk_hints"):
         lines.append("")
-        lines.append("## 9. 未结构化未来剧透风险候选（REVIEW_REQUIRED）")
+        lines.append("## 9. 已隔离的未结构化未来风险记录（REVIEW_REQUIRED，原文已移除）")
         for rk in packet["unstructured_future_risk_hints"][:10]:
-            lines.append(f"- [{rk['source']}:L{rk['line']}] 线索词 `{rk['cue']}`：{rk['snippet']}")
+            lines.append(f"- [{rk['source']}:L{rk['line']}] 线索词 `{rk['cue']}` | hash=`{rk.get('content_sha256_prefix', '')}` | quarantined=`{rk.get('quarantined', True)}`")
 
     return "\n".join(lines).rstrip() + "\n"
 

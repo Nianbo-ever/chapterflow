@@ -40,7 +40,7 @@ COUNT_COLS = ("logic_errors_count", "omission_fragment_count", "metaphor_count",
 REQUIRED_CSV_COLS = ("task_id", "blind_label", "rater_id") + COUNT_COLS + SCORE_COLS + ("accept_yes_no",)
 
 
-def _summarize_human_scores(csv_path: Path, mapping_path: Path | None) -> dict[str, Any]:
+def _summarize_human_scores(csv_path: Path, mapping_path: Path | None, *, expected_task_ids: set[str] | None = None) -> dict[str, Any]:
     rows = list(csv.DictReader(read_text_strict(csv_path).splitlines()))
     if not rows:
         return {"status": "UNVERIFIED_PENDING_HUMAN_REVIEW", "error": "empty CSV", "filled_rows": 0}
@@ -57,53 +57,116 @@ def _summarize_human_scores(csv_path: Path, mapping_path: Path | None) -> dict[s
             "note": "人工评分表为空，禁止宣称写作质量或四类错误率已提升。",
         }
 
-    # Completeness & range validation across ALL filled rows!
-    validation_errors = []
+    # HARD FAIL when --mapping is missing, unreadable, malformed, or lacks any scored (task_id, blind_label)!
+    if mapping_path is None or not mapping_path.is_file():
+        return {
+            "status": "INVALID_MAPPING",
+            "error": "mapping file is REQUIRED for human score summarization (cannot fall back to 'unmapped')",
+        }
+    try:
+        hidden = json.loads(read_text_strict(mapping_path))
+    except Exception as exc:
+        return {"status": "INVALID_MAPPING", "error": f"failed to parse mapping JSON: {exc}"}
+    if not isinstance(hidden, dict) or not hidden:
+        return {"status": "INVALID_MAPPING", "error": "mapping JSON must be a non-empty object"}
+
+    if expected_task_ids is None:
+        tasks_data = json.loads(read_text_strict(Path(__file__).with_name("golden_tasks_36.json")))
+        expected_task_ids = {t["task_id"] for t in tasks_data}
+
+    # Validate completeness, duplicates, mapping coverage, score ranges [1,5], AND strict non-negative integer counts!
+    validation_errors: list[str] = []
+    seen_rater_items: dict[str, set[tuple[str, str]]] = {}
     for idx, r in enumerate(filled, 1):
+        tid = (r.get("task_id") or "").strip()
+        lbl = (r.get("blind_label") or "").strip()
+        rid = (r.get("rater_id") or "").strip()
+        if not tid or tid not in expected_task_ids:
+            validation_errors.append(f"row {idx}: unknown or missing task_id {tid!r}")
+        if lbl not in {"A", "B"}:
+            validation_errors.append(f"row {idx} ({tid}): blind_label must be 'A' or 'B', got {lbl!r}")
+        if not rid:
+            validation_errors.append(f"row {idx}: missing rater_id")
+        else:
+            rset = seen_rater_items.setdefault(rid, set())
+            if (tid, lbl) in rset:
+                validation_errors.append(f"row {idx}: duplicate rating for rater={rid} ({tid}/{lbl})")
+            rset.add((tid, lbl))
+
+        if tid in hidden and isinstance(hidden[tid], dict):
+            if lbl not in hidden[tid] or hidden[tid][lbl] not in {"v01", "v02"}:
+                validation_errors.append(f"row {idx}: mapping missing valid version for {tid}/{lbl}")
+        else:
+            validation_errors.append(f"row {idx}: mapping missing task_id {tid!r}")
+
         for c in SCORE_COLS:
             raw = (r.get(c) or "").strip()
             if not raw:
-                validation_errors.append(f"row {idx} ({r.get('task_id')}/{r.get('blind_label')}): missing {c}")
+                validation_errors.append(f"row {idx} ({tid}/{lbl}): missing {c}")
                 continue
             try:
                 v = float(raw)
-                if not (1.0 <= v <= 5.0):
+                if not (1.0 <= v <= 5.0) or (v != v):
                     validation_errors.append(f"row {idx}: {c}={v} out of [1,5]")
             except ValueError:
                 validation_errors.append(f"row {idx}: invalid numeric {c}={raw!r}")
+
+        parsed_counts: dict[str, int] = {}
         for c in COUNT_COLS:
             raw = (r.get(c) or "").strip()
             if raw == "":
                 validation_errors.append(f"row {idx}: missing count {c}")
+                continue
+            if not raw.isdigit():
+                validation_errors.append(f"row {idx}: count {c}={raw!r} must be a non-negative integer")
+                continue
+            parsed_counts[c] = int(raw)
+        if "excess_metaphor_count" in parsed_counts and "metaphor_count" in parsed_counts:
+            if parsed_counts["excess_metaphor_count"] > parsed_counts["metaphor_count"]:
+                validation_errors.append(
+                    f"row {idx} ({tid}/{lbl}): excess_metaphor_count ({parsed_counts['excess_metaphor_count']}) "
+                    f"> metaphor_count ({parsed_counts['metaphor_count']})"
+                )
+
         acc = (r.get("accept_yes_no") or "").strip().lower()
         if acc not in {"yes", "no"}:
             validation_errors.append(f"row {idx}: accept_yes_no must be 'yes' or 'no', got {acc!r}")
-        if not (r.get("rater_id") or "").strip():
-            validation_errors.append(f"row {idx}: missing rater_id")
+
+    # Full-table completeness check: every active rater must have ALL expected (task_id, A/B) pairs!
+    expected_pairs = {(tid, lbl) for tid in expected_task_ids for lbl in ("A", "B")}
+    for rid, rset in sorted(seen_rater_items.items()):
+        missing_pairs = sorted(expected_pairs - rset)
+        if missing_pairs:
+            validation_errors.append(
+                f"rater '{rid}' incomplete score table: missing {len(missing_pairs)}/{len(expected_pairs)} pairs "
+                f"(first 5: {missing_pairs[:5]})"
+            )
+
     if validation_errors:
+        if any("mapping missing" in e for e in validation_errors):
+            return {"status": "INVALID_MAPPING", "errors": validation_errors[:30], "error_count": len(validation_errors)}
         return {"status": "INCOMPLETE_SCORE_SHEET", "errors": validation_errors[:30], "error_count": len(validation_errors)}
 
-    hidden = json.loads(read_text_strict(mapping_path)) if (mapping_path and mapping_path.is_file()) else {}
     by_version: dict[str, list[dict[str, Any]]] = {}
     by_item: dict[tuple[str, str], list[dict[str, Any]]] = {}
 
     for r in filled:
         tid = r["task_id"].strip()
         lbl = r["blind_label"].strip()
-        ver = hidden.get(tid, {}).get(lbl, "unmapped")
+        ver = hidden[tid][lbl]
         avg_s = sum(float(r[c]) for c in SCORE_COLS) / len(SCORE_COLS)
         deduct = (
-            float(r["logic_errors_count"]) * 1.0
-            + float(r["omission_fragment_count"]) * 0.5
-            + float(r["unregistered_entities_count"]) * 0.5
-            + float(r["excess_metaphor_count"]) * 0.5
+            int(r["logic_errors_count"]) * 1.0
+            + int(r["omission_fragment_count"]) * 0.5
+            + int(r["unregistered_entities_count"]) * 0.5
+            + int(r["excess_metaphor_count"]) * 0.5
         )
         net = avg_s - deduct
-        passed = net >= 3.8 and float(r["logic_errors_count"]) == 0 and float(r["unregistered_entities_count"]) == 0
+        passed = net >= 3.8 and int(r["logic_errors_count"]) == 0 and int(r["unregistered_entities_count"]) == 0
         rec = {
             "task_id": tid, "blind_label": lbl, "rater_id": r["rater_id"].strip(),
             "avg": avg_s, "net": net, "passed": passed,
-            "logic_err": float(r["logic_errors_count"]),
+            "logic_err": int(r["logic_errors_count"]),
             "accept": r["accept_yes_no"].strip().lower() == "yes",
         }
         by_version.setdefault(ver, []).append(rec)

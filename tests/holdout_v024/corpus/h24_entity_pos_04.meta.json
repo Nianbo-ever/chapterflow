@@ -1,0 +1,35 @@
+{
+  "doc_id": "h24_entity_pos_04",
+  "track": "entity",
+  "label": "pos",
+  "genre": "悬疑民俗村",
+  "author_source": "independent_isolated_subagent_v024",
+  "expected_defects": [
+    {
+      "subtype": "new_character",
+      "expected_name": "魏长洲"
+    },
+    {
+      "subtype": "new_organization",
+      "expected_name": "南山协会"
+    },
+    {
+      "subtype": "new_quoted_term_item",
+      "expected_name": "渡魂骨牌"
+    }
+  ],
+  "registry": {
+    "characters": [
+      "许安",
+      "方舟"
+    ],
+    "locations": [
+      "白石村"
+    ],
+    "currencies": [
+      "银元"
+    ],
+    "organizations": [],
+    "items": []
+  }
+}

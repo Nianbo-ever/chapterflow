@@ -95,31 +95,72 @@ def validate_gate_inputs(
                 f"but causal_graph content hash is {actual_cg_hash[:16]}..."
             )
 
-    # Packet MUST NOT self-approve candidate/retired entities OR pollution blocklist terms!
+    # Brief & Packet MUST NOT self-approve candidate/retired entities OR pollution blocklist terms!
     pollution = set(flat_pollution_terms())
+
+    def _hits_pollution(term: str, bad: str) -> bool:
+        if not bad or not term:
+            return False
+        if len(bad) >= 3 or term == bad:
+            return bad in term
+        # For 2-char pollution terms, block exact match or standalone boundary (not unrelated longer compound like 白沙糖铺).
+        import re as _re
+        return bool(_re.search(rf"(?:^|[\s，。！？；：、“”「」（）\-_/]){_re.escape(bad)}(?:$|[\s，。！？；：、“”「」（）\-_/])", term))
+
+    approved_reg: set[str] = set()
+    non_approved_reg: dict[str, str] = {}
+    if isinstance(reg_data, dict):
+        for e in reg_data.get("entities", []):
+            if not isinstance(e, dict):
+                continue
+            cn = str(e.get("canonical_name") or "").strip()
+            st = str(e.get("status") or "").strip()
+            if not cn:
+                continue
+            if st == "approved":
+                approved_reg.add(cn)
+            else:
+                non_approved_reg[cn] = st
+
+    if isinstance(brief_data, dict):
+        br_ent = brief_data.get("allowed_new_entities") or {}
+        if isinstance(br_ent, dict):
+            b_tot = br_ent.get("max_total")
+            b_maj = br_ent.get("max_major")
+            if isinstance(b_tot, int) and isinstance(b_maj, int) and b_maj > b_tot:
+                errors.append(f"brief.allowed_new_entities: max_major ({b_maj}) exceeds max_total ({b_tot})")
+            br_new = [str(x).strip() for x in (br_ent.get("approved_names") or []) if str(x).strip()]
+            for term in br_new:
+                for bad in pollution:
+                    if _hits_pollution(term, bad):
+                        errors.append(f"brief_self_approves_pollution_term: '{term}' matches blocklist '{bad}'")
+                if term in non_approved_reg:
+                    errors.append(f"brief_self_approves_non_approved_entity: allowed_new_entities '{term}' has registry status '{non_approved_reg[term]}'")
+        br_mb = brief_data.get("metaphor_budget") or {}
+        if isinstance(br_mb, dict):
+            for wl_it in (br_mb.get("whitelist") or []):
+                if isinstance(wl_it, dict):
+                    ph = str(wl_it.get("phrase") or "").strip()
+                    for bad in pollution:
+                        if _hits_pollution(ph, bad):
+                            errors.append(f"brief_metaphor_whitelist_pollution_term: '{ph}' matches blocklist '{bad}'")
+
     if isinstance(packet_data, dict):
         pkt_reg = [str(x).strip() for x in (packet_data.get("registered_entities") or []) if str(x).strip()]
-        pkt_new = [str(x).strip() for x in ((packet_data.get("new_entity_budget") or {}).get("approved_names") or []) if str(x).strip()]
+        pkt_eb = packet_data.get("new_entity_budget") or {}
+        pkt_new = [str(x).strip() for x in (pkt_eb.get("approved_names") or []) if str(x).strip()]
+        if isinstance(pkt_eb, dict):
+            p_tot = pkt_eb.get("max_total")
+            p_maj = pkt_eb.get("max_major")
+            if isinstance(p_tot, int) and isinstance(p_maj, int) and p_maj > p_tot:
+                errors.append(f"writer_packet.new_entity_budget: max_major ({p_maj}) exceeds max_total ({p_tot})")
 
         for term in pkt_reg + pkt_new:
             for bad in pollution:
-                if bad and bad in term:
+                if _hits_pollution(term, bad):
                     errors.append(f"packet_self_approves_pollution_term: '{term}' matches blocklist '{bad}'")
 
         if isinstance(reg_data, dict):
-            approved_reg: set[str] = set()
-            non_approved_reg: dict[str, str] = {}
-            for e in reg_data.get("entities", []):
-                if not isinstance(e, dict):
-                    continue
-                cn = str(e.get("canonical_name") or "").strip()
-                st = str(e.get("status") or "").strip()
-                if not cn:
-                    continue
-                if st == "approved":
-                    approved_reg.add(cn)
-                else:
-                    non_approved_reg[cn] = st
             for rn in pkt_reg:
                 if rn in non_approved_reg:
                     errors.append(f"packet_self_approves_non_approved_entity: '{rn}' has registry status '{non_approved_reg[rn]}'")

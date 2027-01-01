@@ -1,0 +1,35 @@
+{
+  "doc_id": "h24_entity_pos_01",
+  "track": "entity",
+  "label": "pos",
+  "genre": "武侠镖局",
+  "author_source": "independent_isolated_subagent_v024",
+  "expected_defects": [
+    {
+      "subtype": "new_character_compound_surname",
+      "expected_name": "司徒青崖"
+    },
+    {
+      "subtype": "new_organization",
+      "expected_name": "百川商会"
+    },
+    {
+      "subtype": "new_item",
+      "expected_name": "乌金令箭"
+    }
+  ],
+  "registry": {
+    "characters": [
+      "沈惊蛰",
+      "陆小满"
+    ],
+    "locations": [
+      "镇远镖局"
+    ],
+    "currencies": [
+      "纹银"
+    ],
+    "organizations": [],
+    "items": []
+  }
+}

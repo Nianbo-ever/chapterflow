@@ -1,0 +1,149 @@
+{
+  "doc_id": "h24_logic_neg_04",
+  "track": "logic",
+  "label": "neg",
+  "genre": "科考写实",
+  "author_source": "independent_isolated_subagent_v024",
+  "expected_defects": [],
+  "registry": {
+    "schema_version": "2.0.0",
+    "book_title": "雪线之上",
+    "entities": [
+      {
+        "entity_id": "char_001",
+        "type": "character",
+        "canonical_name": "韩志远",
+        "aliases": ["韩站长", "站长"],
+        "forbidden_variants": ["韩志源", "韩至远"],
+        "first_seen_chapter": 1,
+        "status": "approved",
+        "source": "author",
+        "naming_rationale": "气象站站长主角",
+        "reader_explanation": "寒岭气象站站长，熟悉极寒设备故障规律与抢修规程。",
+        "related_entities": ["org_001", "loc_001"],
+        "notes": ""
+      },
+      {
+        "entity_id": "char_002",
+        "type": "character",
+        "canonical_name": "陈小舟",
+        "aliases": [],
+        "forbidden_variants": ["陈小周", "陈晓舟"],
+        "first_seen_chapter": 1,
+        "status": "approved",
+        "source": "author",
+        "naming_rationale": "气象站实习生",
+        "reader_explanation": "初上高山站的年轻气象实习生，反应快但缺极寒作业经验。",
+        "related_entities": ["org_001", "loc_001"],
+        "notes": ""
+      },
+      {
+        "entity_id": "org_001",
+        "type": "organization",
+        "canonical_name": "寒岭气象站",
+        "aliases": ["气象站"],
+        "forbidden_variants": ["寒林气象站"],
+        "first_seen_chapter": 1,
+        "status": "approved",
+        "source": "author",
+        "naming_rationale": "高山气象值守站",
+        "reader_explanation": "位于高寒山脊的气象观测站。",
+        "related_entities": ["loc_001"],
+        "notes": ""
+      },
+      {
+        "entity_id": "loc_001",
+        "type": "location",
+        "canonical_name": "三号观测坪",
+        "aliases": ["观测坪"],
+        "forbidden_variants": [],
+        "first_seen_chapter": 1,
+        "status": "approved",
+        "source": "author",
+        "naming_rationale": "测风仪所在户外点位",
+        "reader_explanation": "寒岭气象站户外风向风速仪安装坪。",
+        "related_entities": ["org_001"],
+        "notes": ""
+      }
+    ]
+  },
+  "causal_graph": {
+    "schema_version": "2.0.0",
+    "chapter_number": 1,
+    "scenes": [
+      {
+        "scene_id": "s1",
+        "time": "暴风雪夜凌晨一点至两点前",
+        "location": "寒岭气象站值班室与三号观测坪",
+        "participants": [
+          {
+            "name": "韩志远",
+            "goal": "先查明恒温柜内16块低温蓄电池的健康状态，再冒雪抢修三号观测坪测风仪，保住两点整点发报。",
+            "knows": [
+              "恒温器材柜里起初码着16块低温蓄电池",
+              "半个月前站内电网曾闪断且柜门密封条老化",
+              "三号观测坪测风仪使用一主一备双路并联蓄电池供电"
+            ],
+            "does_not_know": [
+              "恒温柜内究竟有几块电池已被冷桥冻坏"
+            ],
+            "uses_knowledge": [
+              "恒温器材柜里起初码着16块低温蓄电池",
+              "半个月前站内电网曾闪断且柜门密封条老化",
+              "三号观测坪测风仪使用一主一备双路并联蓄电池供电"
+            ]
+          },
+          {
+            "name": "陈小舟",
+            "goal": "尽快恢复测风仪风速信号，赶在两点整点前完成气象发报。",
+            "knows": [
+              "入冬前柜内登记有16块满电低温蓄电池",
+              "一点零三分测风仪信号突然跌零中断",
+              "两点整点必须发出观测报文"
+            ],
+            "does_not_know": [
+              "电网闪断夜冷桥已造成两块备用电池电芯冻裂"
+            ],
+            "uses_knowledge": [
+              "入冬前柜内登记有16块满电低温蓄电池",
+              "一点零三分测风仪信号突然跌零中断",
+              "两点整点必须发出观测报文"
+            ]
+          }
+        ],
+        "preconditions": [
+          "暴风雪持续肆虐，寒岭气象站恒温器材柜内存有16块备用低温蓄电池"
+        ],
+        "trigger_event": "凌晨一点三号观测坪测风仪信号突然跌零中断，陈小舟欲直接抓取柜内电池冒雪冲出去更换。",
+        "protagonist_action": "韩志远拦住陈小舟，要求先用万用表逐块检测开路电压与壳体，先清理出2块冻鼓失效的废电池放进回收箱，随后与陈小舟各带1块满电电池冒雪前往三号观测坪替换故障电芯、融冰重启测风仪。",
+        "resistance": "陈小舟急于赶发整点报且误以为恒温柜内电池全部完好，户外零下二十二度狂雪与结冰卡扣也极大拖慢了抢修节奏。",
+        "key_choice": "韩志远宁可先花时间在室内逐块复检也不盲目拎电池冒雪白跑，确保带出去的两块电池一次性点亮测风仪。",
+        "cost_paid": "顶着零下二十二度暴雪徒步抢修，耗损两块备用满电电池并核销两块冻坏废电池。",
+        "direct_consequence": "原先16块低温蓄电池减少4块（2块冻鼓报废、2块户外装机消耗），抢修归来清点时恒温柜内还剩12块满电备用电池，测风仪信号恢复。",
+        "state_changes": [
+          "恒温器材柜可用低温蓄电池由16块减少至12块",
+          "2块冻裂电池进入废旧回收箱，2块满电电池安装至三号观测坪测风仪投入运行",
+          "三号观测坪风杯解冻恢复旋转，风速曲线恢复实时传输"
+        ],
+        "reader_gains": [
+          "理解高寒气象站设备维保的真实难度与双人协作节奏",
+          "看见韩志远凭经验预判冷桥隐患的职业敏锐度"
+        ],
+        "open_questions": [
+          "余下的12块备用低温蓄电池能否撑过接下来的持续暴风雪与电网波动"
+        ],
+        "resources_before": {
+          "低温蓄电池": 16
+        },
+        "resources_delta": {
+          "低温蓄电池": -4
+        },
+        "resources_after": {
+          "低温蓄电池": 12
+        },
+        "counterfactual_check": "如果韩志远未先在室内逐块测压而任由陈小舟盲目拎出冻裂电池，两人在暴雪中更换后测风仪仍无法通电，将错过两点整点气象发报并面临二次涉险。"
+      }
+    ],
+    "causal_edges": []
+  }
+}

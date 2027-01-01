@@ -143,45 +143,134 @@ def parse_request(text: str) -> dict[str, Any]:
     normalized, has_double_neg = _normalize_double_negations(raw)
     clauses = [c.strip() for c in re.split(r"[，,；;。！？!\?]+", normalized) if c.strip()]
 
-    # Evaluate negation & later affirmative overrides sequentially by clause scope!
+    # Object-scoped sequential clause evaluation (per chapter & target object!).
+    # Keeps global booleans for backward compatibility AND emits `scoped_constraints` + `stage_plan`.
     negate_write_body = False
     negate_obs_read = False
     negate_obs_write = False
     negate_promote = False
+    negate_canon_memory = False
     affirm_draft_override = False
     affirm_obs_read = False
     affirm_obs_write = False
 
+    scoped_constraints: list[dict[str, Any]] = []
+    stage_plan: list[dict[str, Any]] = []
+    clause_records: list[dict[str, Any]] = []
+
+    def _extract_clause_ch_range(text: str) -> list[int] | None:
+        rm_c = CHAPTER_RANGE_EXTRACT_RE.search(text)
+        if rm_c:
+            a_c, b_c = int(rm_c.group(1)), int(rm_c.group(2))
+            if a_c >= 1 and b_c >= 1:
+                return [min(a_c, b_c), max(a_c, b_c)]
+        sm_c = CHAPTER_SINGLE_EXTRACT_RE.search(text)
+        if sm_c and int(sm_c.group(1)) >= 1:
+            n_c = int(sm_c.group(1))
+            return [n_c, n_c]
+        return None
+
+    def _record_scope(obj: str, polarity: str, ch_rng: list[int] | None, idx: int) -> None:
+        scoped_constraints.append({"clause_index": idx, "object": obj, "polarity": polarity, "chapter_range": ch_rng})
+
+    neg_canon_mem_re = re.compile(r"(?:不要|别|禁止|暂不|不用|绝不|不许|先不)\s*(?:写入|修改|覆盖|更新)\s*(?:正式记忆|canon|记忆库)", re.IGNORECASE)
+    neg_ending_re = re.compile(r"(?:不要|别|不|禁止)\s*(?:改|动|替换)(?:章末|结尾|断章)")
+    neg_plot_re = re.compile(r"(?:不要|别|不|禁止)\s*(?:改|动)(?:剧情|主线|结构)")
+
     cleaned_clauses: list[str] = []
-    for c in clauses:
+    # Track per-chapter draft-write denial so "第3章不要写正文，但第4章可以写草稿" stays scoped!
+    chapter_negated_draft: set[tuple[int, int]] = set()
+    chapter_affirmed_draft: set[tuple[int, int]] = set()
+
+    for c_idx, c in enumerate(clauses):
         cc = c
+        c_ch = _extract_clause_ch_range(c)
+        c_neg_actions: list[str] = []
+        c_stage_perms = set(load_defaults()["permissions_default_allow"])
+        c_stage_perms.discard("draft:write")
+        c_affirmed_draft = False
+
         if NEGATED_WRITE_BODY_RE.search(cc):
-            negate_write_body = True
+            _record_scope("draft", "deny", c_ch, c_idx)
+            c_neg_actions.append("draft:write")
+            if c_ch is not None:
+                chapter_negated_draft.add((c_ch[0], c_ch[1]))
+            else:
+                negate_write_body = True
             cc = NEGATED_WRITE_BODY_RE.sub("", cc)
         elif re.match(r"^(?:但|不过|改为|改用|允许|可以)", cc) and AFFIRM_DRAFT_WRITE_RE.search(cc):
-            negate_write_body = False
-            affirm_draft_override = True
+            _record_scope("draft", "allow", c_ch, c_idx)
+            c_affirmed_draft = True
+            if c_ch is not None:
+                chapter_affirmed_draft.add((c_ch[0], c_ch[1]))
+                chapter_negated_draft.discard((c_ch[0], c_ch[1]))
+            else:
+                negate_write_body = False
+                affirm_draft_override = True
+            c_stage_perms.add("draft:write")
+        elif c_ch is not None and AFFIRM_DRAFT_WRITE_RE.search(cc) and (c_ch[0], c_ch[1]) not in chapter_negated_draft:
+            if re.search(r"(?:可以|允许|改为|改用)", cc):
+                _record_scope("draft", "allow", c_ch, c_idx)
+                c_affirmed_draft = True
+                chapter_affirmed_draft.add((c_ch[0], c_ch[1]))
+                c_stage_perms.add("draft:write")
 
         if NEGATED_OBSIDIAN_READ_RE.search(cc):
             negate_obs_read = True
+            affirm_obs_read = False
+            _record_scope("obsidian_read", "deny", c_ch, c_idx)
+            c_neg_actions.append("context:obsidian:read")
             cc = NEGATED_OBSIDIAN_READ_RE.sub("", cc)
         elif AFFIRM_OBSIDIAN_READ_RE.search(cc):
             negate_obs_read = False
             affirm_obs_read = True
+            _record_scope("obsidian_read", "allow", c_ch, c_idx)
+            c_stage_perms.add("context:obsidian:read")
 
         if NEGATED_OBSIDIAN_WRITE_RE.search(cc):
             negate_obs_write = True
+            affirm_obs_write = False
+            _record_scope("obsidian_write", "deny", c_ch, c_idx)
+            c_neg_actions.append("obsidian:write")
             cc = NEGATED_OBSIDIAN_WRITE_RE.sub("", cc)
         elif AFFIRM_OBSIDIAN_WRITE_RE.search(cc):
             negate_obs_write = False
             affirm_obs_write = True
+            _record_scope("obsidian_write", "allow", c_ch, c_idx)
+            c_stage_perms.add("obsidian:write")
 
         if NEGATED_PROMOTE_RE.search(cc):
             negate_promote = True
+            _record_scope("promote", "deny", c_ch, c_idx)
+            c_neg_actions.extend(["chapter:promote", "project:memory:write"])
             cc = NEGATED_PROMOTE_RE.sub("", cc)
+        if neg_canon_mem_re.search(cc):
+            negate_canon_memory = True
+            _record_scope("canon_memory", "deny", c_ch, c_idx)
+            c_neg_actions.append("project:memory:write")
+            cc = neg_canon_mem_re.sub("", cc)
+        if neg_ending_re.search(cc):
+            _record_scope("ending", "deny", c_ch, c_idx)
+            c_neg_actions.append("modify:ending")
+        if neg_plot_re.search(cc):
+            _record_scope("plot", "deny", c_ch, c_idx)
+            c_neg_actions.append("modify:plot")
 
         if cc.strip():
             cleaned_clauses.append(cc.strip())
+            clause_records.append({
+                "text": cc.strip(),
+                "chapter_range": c_ch,
+                "neg_actions": sorted(set(c_neg_actions)),
+                "affirmed_draft": c_affirmed_draft,
+                "stage_perms": c_stage_perms,
+            })
+
+    # If ALL chapter-scoped clauses negated draft write and none affirmed it, reflect global negate_write_body.
+    if chapter_negated_draft and not chapter_affirmed_draft:
+        negate_write_body = True
+    if chapter_affirmed_draft:
+        affirm_draft_override = True
 
     cleaned_for_mode = "，".join(cleaned_clauses)
 
@@ -242,20 +331,48 @@ def parse_request(text: str) -> dict[str, Any]:
                 "task": None, "suggested_permissions": [], "authorization_status": "NOT_GRANTED_ADVISORY_ONLY",
             }
 
-    # Build ordered compound multi-stage pipeline across clauses!
+    # Build ordered compound multi-stage pipeline with object-scoped per-stage permissions!
     pipeline_stages: list[str] = []
-    for cl in cleaned_clauses:
+    for cre in clause_records:
+        cl = cre["text"]
+        c_ch = cre["chapter_range"]
+        c_is_draft_blocked = (
+            negate_write_body
+            or (c_ch is not None and (c_ch[0], c_ch[1]) in chapter_negated_draft)
+        ) and not cre["affirmed_draft"]
         for cand_mode, _, pat in MODE_PATTERNS:
-            if negate_write_body and cand_mode == "write":
+            if c_is_draft_blocked and cand_mode == "write":
                 continue
-            if pat.search(cl) and cand_mode not in pipeline_stages:
-                pipeline_stages.append(cand_mode)
+            if pat.search(cl):
+                perms_for_stage = set(cre["stage_perms"])
+                if cand_mode in {"write", "deslop"} and not c_is_draft_blocked:
+                    perms_for_stage.add("draft:write")
+                if cand_mode in {"plan", "conceive", "review", "craft"} and not cre["affirmed_draft"]:
+                    perms_for_stage.discard("draft:write")
+                if negate_obs_read:
+                    perms_for_stage.discard("context:obsidian:read")
+                if negate_obs_write:
+                    perms_for_stage.discard("obsidian:write")
+                if negate_promote or negate_canon_memory:
+                    perms_for_stage.discard("project:memory:write")
+                if negate_promote:
+                    perms_for_stage.discard("chapter:promote")
+                stage_plan.append({
+                    "stage": cand_mode,
+                    "chapter_range": c_ch,
+                    "negated_actions": cre["neg_actions"],
+                    "stage_permissions": sorted(perms_for_stage),
+                })
+                if cand_mode not in pipeline_stages:
+                    pipeline_stages.append(cand_mode)
                 break
 
     if re.search(r"先审|只审", cleaned_for_mode):
         mode, deliverable = "review", "review"
     elif negate_write_body and has_conceive_cue:
         mode, deliverable = "conceive", "outline"
+    elif chapter_negated_draft and not chapter_affirmed_draft and re.search(r"细纲|大纲|规划", cleaned_for_mode):
+        mode, deliverable = "plan", "outline"
     else:
         mode, deliverable = "plan", "idea"
         for cand_mode, cand_deliv, pat in MODE_PATTERNS:
@@ -271,6 +388,13 @@ def parse_request(text: str) -> dict[str, Any]:
                 deliverable = "chapter"
     if not pipeline_stages:
         pipeline_stages = [mode]
+    if not stage_plan:
+        stage_plan.append({
+            "stage": mode,
+            "chapter_range": _extract_clause_ch_range(raw),
+            "negated_actions": [],
+            "stage_permissions": sorted(load_defaults()["permissions_default_allow"]),
+        })
 
     ch_range: list[int] | None = None
     rm = CHAPTER_RANGE_EXTRACT_RE.search(raw)
@@ -331,6 +455,10 @@ def parse_request(text: str) -> dict[str, Any]:
         suggested.discard("project:memory:write")
         if write_authority == "project":
             write_authority = "none"
+    if negate_canon_memory:
+        suggested.discard("project:memory:write")
+        if write_authority == "project":
+            write_authority = "none"
 
     plot_authority = "ask" if mode in {"plan", "conceive"} else ("auto" if (not negate_write_body and re.search(r"自动|直接写|直通", raw)) else "recommend")
     dl_m = DESLOP_LEVEL_RE.search(raw)
@@ -352,6 +480,8 @@ def parse_request(text: str) -> dict[str, Any]:
         "selected_skill": "chapterflow",
         "mode": mode,
         "pipeline_stages": pipeline_stages,
+        "stage_plan": stage_plan,
+        "scoped_constraints": scoped_constraints,
         "double_negation_resolved": has_double_neg,
         "reason": "matched ChapterFlow trigger scope (advisory routing only; permissions NOT granted)",
         "task": task,
@@ -362,5 +492,6 @@ def parse_request(text: str) -> dict[str, Any]:
             "no_obsidian_read": negate_obs_read,
             "no_obsidian_write": negate_obs_write,
             "no_promote": negate_promote,
+            "no_canon_memory": negate_canon_memory,
         },
     }
