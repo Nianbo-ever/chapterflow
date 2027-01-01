@@ -180,26 +180,35 @@ class TestSerialSimulationReal(unittest.TestCase):
                 )
                 self.assertTrue(verify_packet_hash(pkt))
 
-                # Strict v0.2.2 persisted state machine: MUST start at `idea`!
-                promo_perms = PermissionSet.from_grants(["chapter:promote", "project:memory:write"])
-                save_chapter_state(proj, chapter_number=ch, new_status="idea", permissions=promo_perms)
-                save_chapter_state(proj, chapter_number=ch, new_status="outlined", permissions=promo_perms)
-                save_chapter_state(proj, chapter_number=ch, new_status="brief_ready", packet_hash=pkt["packet_hash"], permissions=promo_perms)
-                save_chapter_state(proj, chapter_number=ch, new_status="drafting", permissions=promo_perms)
-                save_chapter_state(proj, chapter_number=ch, new_status="draft_ready", draft_path=draft_file, permissions=promo_perms)
-                save_chapter_state(proj, chapter_number=ch, new_status="in_review", draft_path=draft_file, permissions=promo_perms)
+                # Persist packet & review evidence files for v0.2.3 HMAC-signed state lock!
+                pkt_file = proj / "drafts" / f"ch{ch:02d}_packet.json"
+                pkt_file.write_text(json.dumps(pkt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                ev_file = proj / "drafts" / f"ch{ch:02d}_review.json"
+                ev_file.write_text(json.dumps({"chapter": ch, "status": "PASS", "sim": True}, ensure_ascii=False) + "\n", encoding="utf-8")
+                sim_key = "sim_host_approval_secret_v023"
+
+                # Strict v0.2.3 HMAC-signed state machine: MUST start at `idea`!
+                promo_perms = PermissionSet.from_grants(["draft:write", "chapter:promote", "project:memory:write"])
+                save_chapter_state(proj, chapter_number=ch, new_status="idea", permissions=promo_perms, approval_key=sim_key)
+                save_chapter_state(proj, chapter_number=ch, new_status="outlined", permissions=promo_perms, approval_key=sim_key)
+                save_chapter_state(proj, chapter_number=ch, new_status="brief_ready", packet_path=pkt_file, permissions=promo_perms, approval_key=sim_key)
+                save_chapter_state(proj, chapter_number=ch, new_status="drafting", permissions=promo_perms, approval_key=sim_key)
+                save_chapter_state(proj, chapter_number=ch, new_status="draft_ready", draft_path=draft_file, permissions=promo_perms, approval_key=sim_key)
+                save_chapter_state(proj, chapter_number=ch, new_status="in_review", draft_path=draft_file, permissions=promo_perms, approval_key=sim_key)
                 save_chapter_state(
                     proj,
                     chapter_number=ch,
                     new_status="approved",
                     draft_path=draft_file,
-                    packet_hash=pkt["packet_hash"],
+                    packet_path=pkt_file,
+                    evidence_path=ev_file,
                     approver="test_author",
                     review_evidence=f"pipeline_sim_gate_pass_ch{ch:02d}",
                     permissions=promo_perms,
+                    approval_key=sim_key,
                 )
-                verify_approved_chapter(proj, ch, draft_file, expected_packet_hash=pkt["packet_hash"])
-                save_chapter_state(proj, chapter_number=ch, new_status="promoted", draft_path=draft_file, permissions=promo_perms)
+                verify_approved_chapter(proj, ch, draft_file, packet_path=pkt_file, evidence_path=ev_file, approval_key=sim_key)
+                save_chapter_state(proj, chapter_number=ch, new_status="promoted", draft_path=draft_file, packet_path=pkt_file, permissions=promo_perms, approval_key=sim_key)
 
                 # Promote approved new entity into registry for subsequent chapters.
                 if new_ent:
@@ -226,12 +235,12 @@ class TestSerialSimulationReal(unittest.TestCase):
             self.assertEqual(len(registry["entities"]), 7)
 
             # Verify strict write-mode future isolation hides ch >= 3 foreshadowing, future windows, AND latest/count metadata!
-            ctx_w3 = build_context(proj, target_chapter=3, mode="write", dry_run=True)
+            ctx_w3 = build_context(proj, target_chapter=3, mode="write", permissions=PermissionSet.default(), dry_run=True)
             self.assertEqual([e["chapter"] for e in ctx_w3["recent_summaries"]], [1, 2])
             self.assertEqual(ctx_w3["ledger"]["foreshadowing_alerts"], [])
             self.assertNotIn("latest_detected_chapter", ctx_w3)
             self.assertNotIn("chapter_files_count", ctx_w3)
-            ctx_c3 = build_context(proj, target_chapter=3, mode="conceive", dry_run=True)
+            ctx_c3 = build_context(proj, target_chapter=3, mode="conceive", permissions=PermissionSet.default(), dry_run=True)
             self.assertEqual([a["id"] for a in ctx_c3["ledger"]["foreshadowing_alerts"]], ["F01"])
             self.assertIn("latest_detected_chapter", ctx_c3)
 

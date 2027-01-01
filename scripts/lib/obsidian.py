@@ -15,7 +15,7 @@ from .chapter_utils import filter_future_lines, path_has_future_chapter
 from .config import get_local_cache_dir
 from .encoding import ChapterFlowIOError, read_text_strict
 from .md_blocks import upsert_verified_block
-from .permissions import PermissionSet
+from .permissions import PermissionSet, ScopeDeniedError
 
 AUTO_ROOT_DIRNAME = "ChapterFlow自动资产"
 OBSIDIAN_SKIP_DIRS = frozenset({".obsidian", ".trash", ".git", ".agents", "node_modules", "__pycache__"})
@@ -54,19 +54,20 @@ def resolve_explicit_vault(explicit_vault: str | None) -> Path:
 def resolve_vault_for_operation(
     *,
     explicit_vault: str | None,
-    permissions: PermissionSet,
+    permissions: PermissionSet | None,
     required_scope: str,
     dry_run: bool = False,
 ) -> Path | None:
     """Resolve Obsidian vault ONLY when authorized and explicitly enabled.
 
     Returns None ONLY when no explicit vault is provided and Obsidian is not enabled.
-    Raises ScopeDeniedError when scope is missing; hard-fails when explicit vault is invalid.
+    Raises ScopeDeniedError when permissions is None or scope is missing; hard-fails when explicit vault is invalid.
     """
     env_vault = os.environ.get("CHAPTERFLOW_OBSIDIAN_VAULT", "").strip()
     if explicit_vault is None and not env_vault:
-        # Default OFF: do not auto-probe obsidian.json, CLI, or legacy skill-dir cache.
         return None
+    if permissions is None:
+        raise ScopeDeniedError(required_scope, "explicit PermissionSet is required (permissions=None never auto-grants)")
     permissions.require(required_scope, "Obsidian access requires explicit scope authorization")
     target = explicit_vault if explicit_vault is not None else env_vault
     resolved = resolve_explicit_vault(target)
@@ -179,6 +180,33 @@ def index_and_query_notes(
     }
 
 
+def prepare_auto_asset_upsert(
+    vault_dir: Path,
+    rel_note_path: str,
+    header_block: str,
+    entry_key: str,
+    section_body: str,
+    *,
+    permissions: PermissionSet | None,
+) -> dict[str, Any]:
+    """Prepare a verified auto-asset upsert in memory for inclusion inside a MultiFileTransaction."""
+    if permissions is None:
+        raise ScopeDeniedError("obsidian:write", "explicit PermissionSet is required (permissions=None never auto-grants)")
+    permissions.require("obsidian:write", "writing to Obsidian auto-asset zone requires obsidian:write scope")
+    auto_root = ensure_within_base(vault_dir / AUTO_ROOT_DIRNAME, vault_dir, reject_symlinks=True)
+    target = ensure_within_base(auto_root / rel_note_path, auto_root, reject_symlinks=True)
+    existing = read_text_strict(target) if target.exists() else ""
+    res = upsert_verified_block(existing, header_block, entry_key, section_body)
+    return {
+        "auto_root": auto_root,
+        "target": target,
+        "rel_file": target.relative_to(vault_dir).as_posix(),
+        "action": res.action,
+        "digest": res.digest,
+        "content": res.content,
+    }
+
+
 def upsert_auto_asset_note(
     vault_dir: Path,
     rel_note_path: str,
@@ -186,24 +214,20 @@ def upsert_auto_asset_note(
     entry_key: str,
     section_body: str,
     *,
-    permissions: PermissionSet,
+    permissions: PermissionSet | None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Safely upsert a verified section strictly inside <vault>/ChapterFlow自动资产/."""
-    permissions.require("obsidian:write", "writing to Obsidian auto-asset zone requires obsidian:write scope")
-    auto_root = ensure_within_base(vault_dir / AUTO_ROOT_DIRNAME, vault_dir, reject_symlinks=True)
-    target = ensure_within_base(auto_root / rel_note_path, auto_root, reject_symlinks=True)
-
-    existing = read_text_strict(target) if target.exists() else ""
-    res = upsert_verified_block(existing, header_block, entry_key, section_body)
-    if res.action == "unchanged":
-        return {"file": target.relative_to(vault_dir).as_posix(), "action": "unchanged", "digest": res.digest, "dry_run": dry_run}
-
-    write_res = atomic_write_text(target, res.content, base_dir=auto_root, backup=True, dry_run=dry_run)
+    prep = prepare_auto_asset_upsert(
+        vault_dir, rel_note_path, header_block, entry_key, section_body, permissions=permissions
+    )
+    if prep["action"] == "unchanged":
+        return {"file": prep["rel_file"], "action": "unchanged", "digest": prep["digest"], "dry_run": dry_run}
+    write_res = atomic_write_text(prep["target"], prep["content"], base_dir=prep["auto_root"], backup=True, dry_run=dry_run)
     return {
-        "file": target.relative_to(vault_dir).as_posix(),
-        "action": f"would_{res.action}" if dry_run else res.action,
-        "digest": res.digest,
+        "file": prep["rel_file"],
+        "action": f"would_{prep['action']}" if dry_run else prep["action"],
+        "digest": prep["digest"],
         "bytes": write_res["bytes"],
         "dry_run": dry_run,
     }

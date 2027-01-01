@@ -1,9 +1,19 @@
-# 旧版 (v0.1) vs 新版 (v0.2) 人工盲评包
+# 旧版 (v0.1) vs 新版 (v0.2.3) 人工盲评包
 
-> 状态：**待人工盲评**。禁止用“脚本通过”或“同模型自评”替代本盲评。
+> 状态：**UNVERIFIED_PENDING_HUMAN_REVIEW（待人工盲评）**。禁止用“脚本通过”或“同模型自评”替代本盲评。
 
 ## 操作步骤
-1. 用同一批 `tests/golden/golden_tasks_36.json` 任务（建议先抽样 6–10 个跨题材任务）分别用 v0.1（备份副本）与 v0.2 生成纯正文；
-2. 由独立整理脚本随机打乱为 `样本 A` / `样本 B`，隐藏版本名，仅将映射写入 `mapping_hidden.json`；
-3. 评审人仅阅读纯正文与基础任务卡片，在 `scoring_sheet.csv` 中逐项打分（1–5 分）并记录硬伤数量；
-4. 全部评完后再揭盲统计：逻辑阻断数、漏字/残句数、千字比喻密度、未登记实体数、主观追读接受率。
+1. 使用去同构 `tests/golden/golden_tasks_36.json`（含 1/2/3/4 场景分布、完整四 Schema 与 64 位 `packet_hash`）分别由旧版与新版 LLM 独立生成 36 篇纯正文（`--v01-dir` 与 `--v02-dir`）；
+2. 运行：
+   ```bash
+   python tests/golden/run_golden_pipeline.py \
+     --v01-dir <v01_prose_dir> \
+     --v02-dir <v02_prose_dir> \
+     --blind-out-dir <blind_pack_dir> \
+     --mapping-out <separate_mapping_dir>/mapping_hidden.json
+   ```
+   - 内部采用 `secrets.SystemRandom()` 不可预测随机打乱 `A/B`；
+   - **强制校验映射文件位于 `--blind-out-dir` 之外**；
+   - **全量预检 36 对样本**，任意缺失立即硬失败且不留半成品目录；
+3. 至少 2 位评审人在不接触映射表的前提下填写 `scoring_sheet.csv`（含 `rater_id`、1–5 分与硬伤计数）；
+4. 运行 `--summarize-scores scoring_sheet.csv --mapping <separate_mapping_dir>/mapping_hidden.json` 校验完整性、评分范围、评审一致性与仲裁标记（分差 ≥ 1.5 或硬伤/接收分歧触发 `NEEDS_ARBITRATION`）。

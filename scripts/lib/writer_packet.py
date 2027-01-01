@@ -1,5 +1,10 @@
-"""Single-source Writer Packet builder with recursive nested pollution audit,
-full JSON + Markdown budget checks, final-field hash coverage, and transactional writes (v0.2.1).
+"""Single-source Writer Packet builder with strict nested pollution audit,
+full JSON + Markdown budget checks, FULL 64-hex SHA-256 packet_hash, and transactional writes (v0.2.3).
+
+Security guarantees:
+- Pollution blocklist terms are NEVER self-exempted via `registered_entities`!
+- `packet_hash` is full 64-character SHA-256 hex covering all final fields.
+- `write_packet_pair` requires an EXPLICIT `PermissionSet` (`permissions=None` raises ScopeDeniedError!).
 """
 
 from __future__ import annotations
@@ -11,9 +16,9 @@ from pathlib import Path
 from typing import Any
 
 from .atomic_io import MultiFileTransaction, ensure_within_base
-from .chapter_utils import validate_chapter_num
+from .chapter_utils import is_structured_future, validate_chapter_num
 from .config import flat_pollution_terms, load_defaults
-from .permissions import PermissionSet
+from .permissions import PermissionSet, ScopeDeniedError
 from .state import assert_not_state_dir
 
 FORBIDDEN_KEYS = frozenset({
@@ -29,22 +34,26 @@ FORBIDDEN_CONTENT_PATTERNS = (
 )
 
 
-def _walk_check_forbidden(node: Any, path: str, pollution_terms: set[str], allowed_registered: set[str]) -> None:
+def compute_canonical_sha256(obj: dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(obj, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _walk_check_forbidden(node: Any, path: str, pollution_terms: set[str]) -> None:
     if isinstance(node, dict):
         for k, v in node.items():
             if k in FORBIDDEN_KEYS:
                 raise ValueError(f"writer packet rejects forbidden key '{k}' at {path}.{k}")
-            _walk_check_forbidden(v, f"{path}.{k}", pollution_terms, allowed_registered)
+            _walk_check_forbidden(v, f"{path}.{k}", pollution_terms)
     elif isinstance(node, list):
         for i, item in enumerate(node):
-            _walk_check_forbidden(item, f"{path}[{i}]", pollution_terms, allowed_registered)
+            _walk_check_forbidden(item, f"{path}[{i}]", pollution_terms)
     elif isinstance(node, str):
         for pat in FORBIDDEN_CONTENT_PATTERNS:
             m = pat.search(node)
             if m:
                 raise ValueError(f"writer packet contains forbidden leaked content {m.group(0)!r} at {path}")
         for term in pollution_terms:
-            if term and term not in allowed_registered and term in node:
+            if term and term in node:
                 raise ValueError(f"writer packet contains legacy example pollution term {term!r} at {path}")
 
 
@@ -60,7 +69,7 @@ def build_writer_packet(
     characters: list[dict[str, Any]],
     world_state: dict[str, Any],
     registered_entities: list[str],
-    new_entity_budget: dict[str, int],
+    new_entity_budget: dict[str, Any],
     metaphor_budget: dict[str, Any],
     language_integrity_rules: list[str],
     source_refs: list[dict[str, Any]],
@@ -75,15 +84,19 @@ def build_writer_packet(
     md_budget = markdown_budget_chars if markdown_budget_chars is not None else int(budgets["write_draft_markdown"])
     js_budget = json_budget_chars if json_budget_chars is not None else int(budgets["write_draft_json"])
 
+    if not isinstance(new_entity_budget, dict) or not {"max_total", "max_major", "approved_names"} <= set(new_entity_budget.keys()):
+        raise ValueError("new_entity_budget must contain max_total, max_major, and approved_names")
+    if not isinstance(metaphor_budget, dict) or not {"max_explicit", "forbidden_domains"} <= set(metaphor_budget.keys()):
+        raise ValueError("metaphor_budget must contain max_explicit and forbidden_domains")
+
     reg_list = list(dict.fromkeys(registered_entities))
-    reg_set = set(reg_list)
     pollution_terms = set(flat_pollution_terms())
 
     if extra_check_payload is not None:
-        _walk_check_forbidden(extra_check_payload, "$.extra", pollution_terms, reg_set)
+        _walk_check_forbidden(extra_check_payload, "$.extra", pollution_terms)
 
     packet: dict[str, Any] = {
-        "schema_version": "2.1.0",
+        "schema_version": "2.2.0",
         "chapter_number": chapter_number,
         "chapter_function": chapter_function,
         "platform": platform,
@@ -103,35 +116,32 @@ def build_writer_packet(
         "isolation_note": "If host supports isolated subagents, pass ONLY this packet + modes/write.md. Otherwise treat as soft isolation.",
     }
 
-    # Recursive check across ALL nested fields!
-    _walk_check_forbidden(packet, "$", pollution_terms, reg_set)
+    # Strict recursive check across ALL nested fields (pollution terms NEVER self-exempted!).
+    _walk_check_forbidden(packet, "$", pollution_terms)
 
     for ref in source_refs:
-        rng = ref.get("chapter_range")
-        if isinstance(rng, list) and any(isinstance(x, int) and x > chapter_number for x in rng):
-            raise ValueError(f"writer packet source_ref leaks future chapter range: {rng}")
+        if isinstance(ref, dict) and is_structured_future(ref, chapter_number, allow_target_itself=True):
+            raise ValueError(f"writer packet source_ref leaks future chapter range: {ref.get('chapter_range')}")
 
-    # Render Markdown and record final rendered_markdown_chars BEFORE computing packet_hash!
-    md_preview = render_writer_packet_markdown({**packet, "packet_hash": "0" * 16})
+    md_preview = render_writer_packet_markdown({**packet, "packet_hash": "0" * 64})
     packet["rendered_markdown_chars"] = len(md_preview)
     if len(md_preview) > md_budget:
         raise ValueError(f"writer packet markdown exceeds budget: {len(md_preview)} > {md_budget} chars")
 
-    # Compute hash over ALL FINAL FIELDS (except packet_hash itself).
     final_serialized = json.dumps(packet, ensure_ascii=False, sort_keys=True)
     if len(final_serialized) > js_budget:
         raise ValueError(f"writer packet full JSON exceeds budget: {len(final_serialized)} > {js_budget} chars")
 
-    packet["packet_hash"] = hashlib.sha256(final_serialized.encode("utf-8")).hexdigest()[:16]
+    packet["packet_hash"] = hashlib.sha256(final_serialized.encode("utf-8")).hexdigest()
     return packet
 
 
 def verify_packet_hash(packet: dict[str, Any]) -> bool:
     stored = packet.get("packet_hash")
-    if not isinstance(stored, str) or len(stored) != 16:
+    if not isinstance(stored, str) or not re.fullmatch(r"[0-9a-f]{64}", stored):
         return False
     without_hash = {k: v for k, v in packet.items() if k != "packet_hash"}
-    recomputed = hashlib.sha256(json.dumps(without_hash, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+    recomputed = compute_canonical_sha256(without_hash)
     return stored == recomputed
 
 
@@ -139,7 +149,7 @@ def render_writer_packet_markdown(packet: dict[str, Any]) -> str:
     lines: list[str] = [
         f"# Writer Packet · 第 {packet['chapter_number']} 章（{packet['chapter_function']}）",
         "",
-        f"- **Packet Hash**：`{packet.get('packet_hash', '0' * 16)}`",
+        f"- **Packet Hash**：`{packet.get('packet_hash', '0' * 64)}`",
         f"- **平台与字数口径**：`{packet['platform']}` / 目标 `{packet['target_words']}`（`{packet['count_mode']}`；初稿允许至 `{packet.get('draft_headroom_words', packet['target_words'])}`）",
         f"- **写入权限**：`{', '.join(packet.get('write_permissions', []))}`",
         f"- **隔离说明**：{packet.get('isolation_note', '')}",
@@ -162,30 +172,28 @@ def render_writer_packet_markdown(packet: dict[str, Any]) -> str:
             lines.append(f"- `{e.get('from')}` --{e.get('type')}--> `{e.get('to')}`：{e.get('reason', '')}")
 
     lines.append("")
-    lines.append("## 2. 人物欲望、误判、知识边界与声纹")
+    lines.append("## 2. 人物状态与知识边界")
     for ch in packet.get("characters", []):
-        lines.append(
-            f"- **{ch.get('name')}**：欲={ch.get('desire', '')} | 误判={ch.get('misjudgment', '无')} | "
-            f"不知={','.join(ch.get('does_not_know', [])) or '无'} | 声纹={ch.get('voice', '')}"
-        )
+        unk = "、".join(ch.get("does_not_know", [])) or "无"
+        lines.append(f"- **{ch['name']}**（声纹：{ch.get('voice', '')}）：欲求={ch.get('desire', '')}；误判={ch.get('misjudgment', '无')}；不知情={unk}")
 
     ws = packet.get("world_state", {})
     lines.append("")
-    lines.append("## 3. 连续性硬状态")
-    for k in ("time", "location", "resources", "props", "injuries", "promises"):
-        val = ws.get(k)
-        if val is not None and val != "" and val != [] and val != {}:
-            lines.append(f"- **{k}**：{json.dumps(val, ensure_ascii=False) if isinstance(val, (dict, list)) else val}")
+    lines.append("## 3. 硬状态")
+    lines.append(f"- 时间/地点：{ws.get('time', '')} @ {ws.get('location', '')}")
+    lines.append(f"- 资源：{json.dumps(ws.get('resources', {}), ensure_ascii=False)}")
+    lines.append(f"- 道具：{', '.join(ws.get('props', [])) or '无'} | 伤势：{ws.get('injuries', '无')}")
 
+    eb = packet.get("new_entity_budget", {})
     lines.append("")
-    lines.append("## 4. 实体白名单与新增预算")
-    lines.append(f"- **已登记白名单**：{', '.join(packet.get('registered_entities', [])) or '无'}")
-    lines.append(f"- **本章允许新增实体预算**：{json.dumps(packet.get('new_entity_budget', {}), ensure_ascii=False)}")
+    lines.append("## 4. 实体白名单与预算")
+    lines.append(f"- 已登记：{', '.join(packet.get('registered_entities', [])) or '无'}")
+    lines.append(f"- 本章新增预算：总计 ≤ {eb.get('max_total', 2)}，重要 ≤ {eb.get('max_major', 1)}，预批准：{', '.join(eb.get('approved_names', [])) or '无'}")
 
     mb = packet.get("metaphor_budget", {})
     lines.append("")
-    lines.append("## 5. 比喻预算与禁用来源域")
-    lines.append(f"- **显性比喻上限**：{mb.get('max_explicit', 2)}（禁用来源域：{', '.join(mb.get('forbidden_domains', [])) or '无'}）")
+    lines.append("## 5. 比喻预算")
+    lines.append(f"- 显性比喻上限：{mb.get('max_explicit', 2)} / 禁用来源域：{', '.join(mb.get('forbidden_domains', [])) or '无'}")
 
     lines.append("")
     lines.append("## 6. 语言完整性硬要求")
@@ -212,11 +220,13 @@ def write_packet_pair(
 ) -> dict[str, Any]:
     """Transactionally write BOTH JSON and Markdown packet files inside base_dir.
 
-    Enforces draft:write permission, blocks drafts/.state/, and refuses overwriting
-    existing packet files unless force=True.
+    v0.2.3 security: permissions MUST be explicitly passed (None raises ScopeDeniedError!).
     """
-    perms = permissions or PermissionSet.default()
-    perms.require("draft:write", "writing writer packet requires draft:write")
+    if permissions is None:
+        raise ScopeDeniedError("draft:write", "explicit PermissionSet is required (permissions=None never auto-grants)")
+    permissions.require("draft:write", "writing writer packet requires draft:write")
+    if not verify_packet_hash(packet):
+        raise ValueError("refusing to write writer packet with invalid/truncated packet_hash")
     safe_dir = ensure_within_base(out_dir, base_dir, reject_symlinks=True)
     if project_root is not None:
         assert_not_state_dir(safe_dir, project_root)

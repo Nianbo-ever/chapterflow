@@ -1,4 +1,6 @@
-"""Cross-file input validation, schema checking, and strictest-intersection budget merging (v0.2.2)."""
+"""Cross-file input validation, causal_graph content hash binding, full scene/edge-reason
+reconciliation, Packet anti-self-approval checks, and strict-intersection budget merging (v0.2.3).
+"""
 
 from __future__ import annotations
 
@@ -7,10 +9,10 @@ from pathlib import Path
 from typing import Any
 
 from .chapter_utils import extract_chapter_num
-from .config import SCHEMAS_DIR
+from .config import SCHEMAS_DIR, flat_pollution_terms
 from .encoding import read_text_strict
 from .schema_validator import validate_instance
-from .writer_packet import verify_packet_hash
+from .writer_packet import compute_canonical_sha256, verify_packet_hash
 
 ALLOWED_ENTITY_STATUSES = frozenset({"candidate", "approved", "retired"})
 
@@ -37,13 +39,11 @@ def validate_gate_inputs(
 
     if graph_data is not None:
         cg_schema = _load_schema("scene-causal-graph.schema.json")
-        for e in validate_instance(graph_data, cg_schema, "causal_graph"):
-            errors.append(e)
+        errors.extend(validate_instance(graph_data, cg_schema, "causal_graph"))
 
     if reg_data is not None:
         reg_schema = _load_schema("entity-registry.schema.json")
-        for e in validate_instance(reg_data, reg_schema, "entity_registry"):
-            errors.append(e)
+        errors.extend(validate_instance(reg_data, reg_schema, "entity_registry"))
         seen_ids: set[str] = set()
         for idx, ent in enumerate(reg_data.get("entities", [])):
             if not isinstance(ent, dict):
@@ -58,18 +58,15 @@ def validate_gate_inputs(
 
     if brief_data is not None:
         br_schema = _load_schema("chapter-brief.schema.json")
-        for e in validate_instance(brief_data, br_schema, "brief"):
-            errors.append(e)
+        errors.extend(validate_instance(brief_data, br_schema, "brief"))
 
     if packet_data is not None:
         pk_schema = _load_schema("writer-packet.schema.json")
-        for e in validate_instance(packet_data, pk_schema, "writer_packet"):
-            errors.append(e)
+        errors.extend(validate_instance(packet_data, pk_schema, "writer_packet"))
         if not verify_packet_hash(packet_data):
-            errors.append("writer_packet.packet_hash: missing, empty, or does not match final packet contents")
+            errors.append("writer_packet.packet_hash: missing, truncated, or does not match final packet SHA-256")
 
-    # Stop early on structural schema errors before deep cross-file comparisons?
-    # Still run safe chapter-number checks if integers are present.
+    # Cross-file chapter number alignment.
     chapters: dict[str, int] = {}
     if cli_chapter is not None:
         chapters["--chapter"] = cli_chapter
@@ -85,43 +82,91 @@ def validate_gate_inputs(
         detail = ", ".join(f"{k}={v}" for k, v in chapters.items())
         errors.append(f"cross_file_chapter_mismatch: {detail}")
 
-    # Check brief.causal_graph_ref against supplied causal_graph path.
-    if isinstance(brief_data, dict) and cg_path is not None:
+    # Verify brief.causal_graph_ref AND brief.causal_graph_sha256 content hash!
+    if isinstance(brief_data, dict) and cg_path is not None and isinstance(graph_data, dict):
         cg_ref = str(brief_data.get("causal_graph_ref") or "").strip()
-        if cg_ref:
-            ref_name = Path(cg_ref).name
-            if ref_name != cg_path.name:
-                errors.append(f"cross_file_causal_graph_ref_mismatch: brief references '{cg_ref}' but --causal-graph is '{cg_path.name}'")
+        if cg_ref and Path(cg_ref).name != cg_path.name:
+            errors.append(f"cross_file_causal_graph_ref_mismatch: brief references '{cg_ref}' but --causal-graph is '{cg_path.name}'")
+        expected_cg_hash = str(brief_data.get("causal_graph_sha256") or "").strip()
+        actual_cg_hash = compute_canonical_sha256(graph_data)
+        if expected_cg_hash and expected_cg_hash != actual_cg_hash:
+            errors.append(
+                f"cross_file_causal_graph_hash_mismatch: brief expects {expected_cg_hash[:16]}... "
+                f"but causal_graph content hash is {actual_cg_hash[:16]}..."
+            )
 
-    # Cross-check packet vs registry & causal_graph.
-    if isinstance(packet_data, dict) and isinstance(reg_data, dict):
-        approved_reg = {
-            str(e.get("canonical_name") or "").strip()
-            for e in reg_data.get("entities", [])
-            if isinstance(e, dict) and e.get("status") == "approved" and str(e.get("canonical_name") or "").strip()
-        }
-        pkt_new_names = {
-            str(n).strip()
-            for n in ((packet_data.get("new_entity_budget") or {}).get("approved_names") or [])
-            if str(n).strip()
-        }
-        allowed_in_pkt = approved_reg | pkt_new_names
-        for rn in packet_data.get("registered_entities", []):
-            rns = str(rn).strip()
-            if rns and rns not in allowed_in_pkt:
-                errors.append(f"cross_file_packet_entity_unregistered: packet registered_entities '{rns}' is not approved in entity_registry")
+    # Packet MUST NOT self-approve candidate/retired entities OR pollution blocklist terms!
+    pollution = set(flat_pollution_terms())
+    if isinstance(packet_data, dict):
+        pkt_reg = [str(x).strip() for x in (packet_data.get("registered_entities") or []) if str(x).strip()]
+        pkt_new = [str(x).strip() for x in ((packet_data.get("new_entity_budget") or {}).get("approved_names") or []) if str(x).strip()]
 
+        for term in pkt_reg + pkt_new:
+            for bad in pollution:
+                if bad and bad in term:
+                    errors.append(f"packet_self_approves_pollution_term: '{term}' matches blocklist '{bad}'")
+
+        if isinstance(reg_data, dict):
+            approved_reg: set[str] = set()
+            non_approved_reg: dict[str, str] = {}
+            for e in reg_data.get("entities", []):
+                if not isinstance(e, dict):
+                    continue
+                cn = str(e.get("canonical_name") or "").strip()
+                st = str(e.get("status") or "").strip()
+                if not cn:
+                    continue
+                if st == "approved":
+                    approved_reg.add(cn)
+                else:
+                    non_approved_reg[cn] = st
+            for rn in pkt_reg:
+                if rn in non_approved_reg:
+                    errors.append(f"packet_self_approves_non_approved_entity: '{rn}' has registry status '{non_approved_reg[rn]}'")
+                elif rn not in approved_reg:
+                    errors.append(f"cross_file_packet_entity_unregistered: packet registered_entities '{rn}' is not approved in entity_registry")
+            for nn in pkt_new:
+                if nn in non_approved_reg:
+                    errors.append(f"packet_self_approves_non_approved_entity: approved_names '{nn}' has registry status '{non_approved_reg[nn]}'")
+
+    # Full scene contract field + causal_edges (INCLUDING reason!) reconciliation against causal_graph.
     if isinstance(packet_data, dict) and isinstance(graph_data, dict):
-        cg_sids = [str(s.get("scene_id") or "") for s in graph_data.get("scenes", []) if isinstance(s, dict)]
-        pk_sids = [str(s.get("scene_id") or "") for s in packet_data.get("scene_contracts", []) if isinstance(s, dict)]
+        cg_scenes = [s for s in graph_data.get("scenes", []) if isinstance(s, dict)]
+        pk_scenes = [s for s in packet_data.get("scene_contracts", []) if isinstance(s, dict)]
+        cg_sids = [str(s.get("scene_id") or "") for s in cg_scenes]
+        pk_sids = [str(s.get("scene_id") or "") for s in pk_scenes]
         if cg_sids and pk_sids and cg_sids != pk_sids:
             errors.append(f"cross_file_scene_mismatch: packet scene_contracts {pk_sids} != causal_graph scenes {cg_sids}")
-        cg_edges = [(str(e.get("from", "")), str(e.get("to", "")), str(e.get("type", ""))) for e in graph_data.get("causal_edges", []) if isinstance(e, dict)]
-        pk_edges = [(str(e.get("from", "")), str(e.get("to", "")), str(e.get("type", ""))) for e in packet_data.get("causal_edges", []) if isinstance(e, dict)]
-        if cg_edges != pk_edges:
-            errors.append(f"cross_file_causal_edges_mismatch: packet causal_edges {pk_edges} != causal_graph causal_edges {cg_edges}")
+        else:
+            for gs, ps in zip(cg_scenes, pk_scenes):
+                sid = gs.get("scene_id", "scene")
+                for fld in ("time", "location"):
+                    if str(gs.get(fld) or "").strip() != str(ps.get(fld) or "").strip():
+                        errors.append(
+                            f"cross_file_scene_field_mismatch({sid}.{fld}): "
+                            f"packet={ps.get(fld)!r} != causal_graph={gs.get(fld)!r}"
+                        )
+                # Ensure goal/obstacle/choice/cost are non-empty and match if causal_graph supplies comparable fields.
+                cg_goal = str(((gs.get("participants") or [{}])[0] or {}).get("goal") or "").strip()
+                if cg_goal and str(ps.get("goal") or "").strip() != cg_goal:
+                    errors.append(f"cross_file_scene_field_mismatch({sid}.goal): packet={ps.get('goal')!r} != causal_graph={cg_goal!r}")
+                for pk_f, cg_f in (("obstacle", "resistance"), ("choice", "key_choice"), ("cost", "cost_paid")):
+                    cg_val = str(gs.get(cg_f) or "").strip()
+                    pk_val = str(ps.get(pk_f) or "").strip()
+                    if cg_val and pk_val != cg_val:
+                        errors.append(f"cross_file_scene_field_mismatch({sid}.{pk_f}): packet={pk_val!r} != causal_graph.{cg_f}={cg_val!r}")
 
-    # Cross-check brief vs packet entity budget coherence (must not silently widen).
+        cg_edges = [
+            (str(e.get("from", "")), str(e.get("to", "")), str(e.get("type", "")), str(e.get("reason", "")))
+            for e in graph_data.get("causal_edges", []) if isinstance(e, dict)
+        ]
+        pk_edges = [
+            (str(e.get("from", "")), str(e.get("to", "")), str(e.get("type", "")), str(e.get("reason", "")))
+            for e in packet_data.get("causal_edges", []) if isinstance(e, dict)
+        ]
+        if cg_edges != pk_edges:
+            errors.append(f"cross_file_causal_edges_mismatch: packet causal_edges (incl. reason) != causal_graph causal_edges")
+
     return errors
 
 
@@ -131,7 +176,7 @@ def merge_entity_budgets(
     default_max_total: int,
     default_max_major: int,
 ) -> dict[str, Any]:
-    """Merge Brief and Packet entity budgets by STRICT INTERSECTION (never pick one over the other)."""
+    """Merge Brief and Packet entity budgets by STRICT INTERSECTION."""
     sources: list[dict[str, Any]] = []
     if isinstance(brief_data, dict) and isinstance(brief_data.get("allowed_new_entities"), dict):
         sources.append(brief_data["allowed_new_entities"])
@@ -141,13 +186,11 @@ def merge_entity_budgets(
         return {"max_total": default_max_total, "max_major": default_max_major, "approved_names": []}
     max_total = min(int(s.get("max_total", default_max_total)) for s in sources)
     max_major = min(int(s.get("max_major", default_max_major)) for s in sources)
-    # Intersection of approved names across all supplied sources!
     approved_sets = [
         {str(n).strip() for n in (s.get("approved_names") or []) if str(n).strip()}
         for s in sources
     ]
     approved = sorted(set.intersection(*approved_sets)) if approved_sets else []
-    # Respect approved_major_names if supplied (otherwise conservatively counted when checking major budget).
     return {"max_total": max_total, "max_major": max_major, "approved_names": approved}
 
 
@@ -157,10 +200,7 @@ def merge_metaphor_budgets(
     default_max_explicit: int,
     cli_override: int | None = None,
 ) -> dict[str, Any]:
-    """Merge Brief/Packet metaphor budgets strictly: min(max_explicit), union(forbidden_domains), intersect(whitelist).
-
-    CLI `--metaphor-budget` can ONLY tighten, NEVER relax Brief/Packet budgets!
-    """
+    """Merge Brief/Packet metaphor budgets strictly: min(max_explicit), union(forbidden_domains), intersect(whitelist)."""
     sources: list[dict[str, Any]] = []
     if isinstance(brief_data, dict) and isinstance(brief_data.get("metaphor_budget"), dict):
         sources.append(brief_data["metaphor_budget"])
@@ -189,7 +229,6 @@ def merge_metaphor_budgets(
     elif len(wl_lists) == 1:
         whitelist = wl_lists[0]
     else:
-        # Strict intersection by exact phrase + matching chapter; take min max_uses!
         def _to_map(items: list[Any]) -> dict[tuple[str, int | None], dict[str, Any]]:
             m: dict[tuple[str, int | None], dict[str, Any]] = {}
             for it in items:

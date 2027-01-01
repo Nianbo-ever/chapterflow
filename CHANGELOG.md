@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.2.3] - 2027-01-01
+### Added
+- **规则冻结与 160 篇长篇盲测基线**（`docs/audits/v023-frozen-rule-hashes.json`、`tests/holdout_v023/run_frozen_holdout_v023.py`、`docs/audits/v023-frozen-holdout-report.json`）：冻结 `entities.py`/`language_integrity.py`/`metaphors.py`/`reconcile.py` SHA-256 后运行 4 轨 ×（20 阳 + 20 阴）= 160 篇（1,604–1,697 纯字）首次盲测，暴露 `reconcile.py`（`event_order_mismatch` 20/20 误报）与 `entities.py`（`底部`/`站务`/`程知微` 截断/人名机构黏连 20/20 误报与 2 处定位漏报）的真实系统性缺陷；本轮严格保持规则冻结未调参。
+- **v0.2.3 绕过回归套件**（`tests/unit/test_safety.py` `test_31`–`test_37`）：覆盖 Packet 空预算/自批准/全字段对账、HMAC 签名状态与 `promote_count`/证据 hash、deny-wins 与 `permissions=None` 拒权、路由双重否定/肯定覆盖/多阶段/显式 ChapterFlow 下仍交接 `humanizer-zh`、无标签范围与非标题多行未来块过滤、盲评映射隔离与零半成品及仲裁检测、双写/转正统一事务。
+
+### Changed
+- **Packet 与 Brief 强约束**：`writer-packet.schema.json`（`const: "2.2.0"`）补齐嵌套 `scene_contracts`/`causal_edges`/`characters`/`world_state`/`new_entity_budget`/`metaphor_budget`/`whitelist`/`source_refs` 完整 Schema 与 64 位 SHA-256 `packet_hash`；`chapter-brief.schema.json`（`const: "2.2.0"`）新增 `causal_graph_sha256`；`scripts/lib/consistency.py` 核对 `causal_graph_sha256`、场景全字段、边 `reason` 与禁止 Packet 自我批准 `candidate`/污染词；`writer_packet.py` 移除污染词自豁免。
+- **HMAC 签名状态机与最小权限**：`config/defaults.json` 收窄为最小默认权限（`draft:write` 移出默认允许）；`PermissionSet` 强制 deny-wins；库级写/受保护入口拒绝 `permissions=None`；`state.py`（`schema_version: "2.3.0"`）对 `approved`/`promoted`/`published` 强制宿主密钥 HMAC-SHA256 签名并校验 `chapter_number`、完整 `history` 链、`promote_count`、64 位真实 `packet_hash` 与 `evidence_path` SHA-256；`sync_obsidian.py` 双写与 `promote_chapter.py` 状态更新纳入统一 `MultiFileTransaction` / `PARTIAL=5`。
+- **路由与未来隔离升级**：`router.py` 支持双重否定、肯定子句覆盖、`pipeline_stages` 多阶段列表，且“只润色不改剧情”即使显式提 `ChapterFlow` 仍交接 `humanizer-zh`；`chapter_utils.py` 与 `context_builder.py` 补齐无标签范围（`3-12`）、`endChapter`、非标题缩进多行块，并在 `write` 模式输出 `unstructured_future_risk_hints`（`REVIEW_REQUIRED`）。
+- **去同构 36 黄金任务与盲评管线**：`golden_tasks_36.json` 扩展为 1/2/3/4 场景分布（`{1: 6, 2: 12, 3: 12, 4: 6}`）与 6 类冲突/知识差/资源机制、完整四 Schema 与 64 位 `packet_hash`、评审一致性与仲裁门槛；`run_golden_pipeline.py` 改用 `secrets.SystemRandom()` 不可预测随机、强制 `--mapping-out` 独立于盲评目录外、预检全量防半成品、校验评分完整性并输出 `NEEDS_ARBITRATION`；`scoring_sheet.csv` 增补 `rater_id`。
+- **示例同步**：更新 `examples/synthetic-demo/ch01_brief.json` 与 `ch01_writer_packet.{json,md}` 至 `2.2.0` 与 64 位 hash。
+
+### Known Unresolved Issues (Frozen Rules)
+- 160 篇首次盲测暴露的 `reconcile.py` 与 `entities.py` 系统性误报/定位漏报尚未修复（按“先冻结盲测、后凭新证据修规则”原则保留供作者审查）；旧 `tests/unit/test_holdout.py` 降级定位为回归测试。
+- 36 黄金任务真实双版本 LLM 正文生成与人工盲评尚未执行（`UNVERIFIED_PENDING_HUMAN_REVIEW`）。
+
 ## [0.2.2] - 2027-01-01
 ### Added
 - **跨文件输入校验与严格交集预算合并**（`scripts/lib/consistency.py`）：统一 `check` 对 `causal_graph`、`entity_registry`、`brief`、`writer_packet` 执行完整 JSON Schema 校验、`packet_hash` 强制校验、章节号/`causal_graph_ref`/`registered_entities`/`scene_contracts`/`causal_edges` 跨文件对账，以及 Brief/Packet 约束严格交集（CLI `--metaphor-budget` 只能收紧不得放宽）。

@@ -1,7 +1,11 @@
-"""Independent permission scope enforcement for ChapterFlow v0.2.2.
+"""Independent permission scope enforcement with deny-wins & minimal defaults (v0.2.3).
 
-Zero import-time config reads: defaults are loaded strictly on demand so corrupt
-config/defaults.json always produces clean JSON errors inside CLI handlers.
+Security guarantees:
+- Zero import-time config reads.
+- Explicit `denied` set ALWAYS overrides `granted` (deny-wins).
+- `external:publish` is ALWAYS denied automatically.
+- Minimal defaults in config/defaults.json: read-only + propose only (draft:write is NOT default-allowed).
+- Library write/protected functions reject `permissions=None` (no silent auto-grant).
 """
 
 from __future__ import annotations
@@ -33,7 +37,6 @@ def default_denied_scopes() -> frozenset[str]:
 
 
 def __getattr__(name: str):
-    # Lazy PEP 562 compatibility exports — NEVER executes at import time!
     if name == "DEFAULT_ALLOWED_SCOPES":
         return default_allowed_scopes()
     if name == "DEFAULT_DENIED_SCOPES":
@@ -42,7 +45,7 @@ def __getattr__(name: str):
 
 
 class ScopeDeniedError(PermissionError):
-    """Raised when an operation lacks a required independent permission scope."""
+    """Raised when an operation lacks a required scope or hits an explicit deny."""
 
     def __init__(self, scope: str, reason: str = "") -> None:
         self.scope = scope
@@ -55,18 +58,36 @@ class ScopeDeniedError(PermissionError):
 @dataclass
 class PermissionSet:
     granted: set[str] = field(default_factory=lambda: set(default_allowed_scopes()))
+    denied: set[str] = field(default_factory=set)
 
     def __post_init__(self) -> None:
-        unknown = [s for s in self.granted if s not in ALL_SCOPES]
+        unknown = [s for s in (self.granted | self.denied) if s not in ALL_SCOPES]
         if unknown:
             raise ValueError(f"unknown permission scope(s): {', '.join(unknown)}")
+        # Enforce deny-wins invariant immediately.
+        self.denied.add("external:publish")
+        self.granted -= self.denied
 
     @classmethod
     def default(cls) -> "PermissionSet":
-        return cls(granted=set(default_allowed_scopes()))
+        return cls(granted=set(default_allowed_scopes()), denied=set())
 
     @classmethod
-    def from_grants(cls, extra_scopes: Iterable[str], *, include_defaults: bool = True) -> "PermissionSet":
+    def read_only(cls) -> "PermissionSet":
+        return cls(granted={"context:chat", "context:project:read"}, denied=set())
+
+    @classmethod
+    def from_grants(
+        cls,
+        extra_scopes: Iterable[str],
+        *,
+        denied_scopes: Iterable[str] = (),
+        include_defaults: bool = True,
+    ) -> "PermissionSet":
+        denied = {s.strip() for s in denied_scopes if s and s.strip()}
+        for s in denied:
+            if s not in ALL_SCOPES:
+                raise ValueError(f"unknown denied permission scope: {s}")
         base = set(default_allowed_scopes()) if include_defaults else set()
         for scope in extra_scopes:
             s = scope.strip()
@@ -76,23 +97,23 @@ class PermissionSet:
                 raise ValueError(f"unknown permission scope: {s}")
             if s == "external:publish":
                 raise ScopeDeniedError("external:publish", "automated publishing is prohibited")
+            if s in denied:
+                raise ScopeDeniedError(s, "explicitly denied (deny overrides grant)")
             base.add(s)
-        return cls(granted=base)
-
-    @classmethod
-    def read_only(cls) -> "PermissionSet":
-        return cls(granted={"context:chat", "context:project:read"})
+        return cls(granted=base, denied=denied)
 
     def has(self, scope: str) -> bool:
-        return scope in self.granted
+        return scope in self.granted and scope not in self.denied
 
     def require(self, scope: str, reason: str = "") -> None:
         if scope not in ALL_SCOPES:
             raise ValueError(f"unknown permission scope: {scope}")
         if scope == "external:publish":
             raise ScopeDeniedError(scope, "external publishing is never enabled automatically")
+        if scope in self.denied:
+            raise ScopeDeniedError(scope, reason or "explicitly denied")
         if scope not in self.granted:
             raise ScopeDeniedError(scope, reason)
 
     def to_sorted_list(self) -> list[str]:
-        return sorted(self.granted)
+        return sorted(self.granted - self.denied)

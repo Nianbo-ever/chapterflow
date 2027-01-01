@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""ChapterFlow v0.2.1 safe chapter promotion.
+"""ChapterFlow v0.2.3 safe chapter promotion with HMAC state lock & unified transaction/PARTIAL.
 
-Security closure:
-- Requires `--allow-promote` (chapter:promote + project:memory:write).
-- Validates draft AND report paths stay strictly inside project_root (rejects symlinks).
-- Verifies persisted chapter state is `approved` AND `draft_hash` matches current draft file
-  (and `packet_hash` matches if supplied).
-- Reports PARTIAL (exit 5) with written/unwritten/recovery paths if rollback cannot complete.
-- Emits stable JSON errors even on invalid CLI arguments.
+Security guarantees:
+- Requires `--allow-promote` (chapter:promote + project:memory:write + draft:write).
+- Verifies HMAC-signed state, full history, promote_count, draft/packet/evidence SHA-256.
+- Persists the updated `promoted` state record INSIDE the SAME MultiFileTransaction as
+  `chapters/` + `memory/summaries.md` + `memory/ledger.md` so failure rolls back atomically
+  or reports PARTIAL=5 with written/unwritten/recovery paths!
 """
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -27,7 +27,12 @@ from lib.encoding import configure_utf8_io, read_text_strict  # noqa: E402
 from lib.metrics import extract_prose_paragraphs  # noqa: E402
 from lib.permissions import PermissionSet, ScopeDeniedError  # noqa: E402
 from lib.reporting import JsonFriendlyParser, emit_error, emit_output, map_exception_to_exit_code  # noqa: E402
-from lib.state import InvalidStateTransitionError, save_chapter_state, verify_approved_chapter  # noqa: E402
+from lib.state import (  # noqa: E402
+    InvalidStateTransitionError,
+    build_next_chapter_state,
+    state_file_path,
+    verify_approved_chapter,
+)
 from sync_obsidian import parse_six_line_memory  # noqa: E402
 
 
@@ -39,12 +44,14 @@ def _clean_title(raw_title: str, ch_num: int) -> str:
 def main() -> int:
     configure_utf8_io()
     as_json = "--json" in sys.argv
-    parser = JsonFriendlyParser(description="ChapterFlow v0.2.1 定稿安全转正脚本")
+    parser = JsonFriendlyParser(description="ChapterFlow v0.2.3 定稿事务安全转正脚本")
     parser.add_argument("project_dir")
     parser.add_argument("draft_file")
     parser.add_argument("--chapter", type=int, default=None)
     parser.add_argument("--report", default=None)
+    parser.add_argument("--packet", default=None)
     parser.add_argument("--packet-hash", default=None)
+    parser.add_argument("--evidence", default=None)
     parser.add_argument("--allow-promote", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--force", action="store_true")
@@ -52,7 +59,8 @@ def main() -> int:
 
     try:
         args = parser.parse_args()
-        grants = ["chapter:promote", "project:memory:write"] if args.allow_promote else []
+        as_json = args.json
+        grants = ["chapter:promote", "project:memory:write", "draft:write"] if args.allow_promote else []
         perms = PermissionSet.from_grants(grants)
         perms.require("chapter:promote", "pass --allow-promote after author approval")
         perms.require("project:memory:write", "pass --allow-promote to update project memory files")
@@ -71,16 +79,23 @@ def main() -> int:
         validate_chapter_num(ch_num)
         assert ch_num is not None
 
-        # P0.3 (v0.2.2): Verify persisted approved state, non-empty hashes against LATEST approval entry!
         if args.packet_hash is not None and not args.packet_hash.strip():
             raise ValueError("empty --packet-hash is forbidden")
-        state_rec = verify_approved_chapter(root, ch_num, draft_path, expected_packet_hash=args.packet_hash)
+        pkt_path = ensure_within_base(Path(args.packet), root, reject_symlinks=True) if args.packet else None
+        ev_path = ensure_within_base(Path(args.evidence), root, reject_symlinks=True) if args.evidence else None
+
+        state_rec = verify_approved_chapter(
+            root, ch_num, draft_path,
+            expected_packet_hash=args.packet_hash,
+            packet_path=pkt_path,
+            evidence_path=ev_path,
+        )
         is_repeat = state_rec.get("status") == "promoted"
         promote_kind = "repeat" if is_repeat else "first"
         if is_repeat and not args.force:
             return emit_error(
                 exit_codes.CHECK_FAILED,
-                f"chapter {ch_num} is already promoted (repeat promote requires --force and unchanged hash lock)",
+                f"chapter {ch_num} is already promoted (repeat promote requires --force and valid signed hash lock)",
                 as_json=as_json,
             )
 
@@ -92,7 +107,6 @@ def main() -> int:
                 as_json=as_json,
             )
 
-        # P1.1: Strictly validate report path inside project_root!
         if args.report:
             report_path = ensure_within_base(Path(args.report), root, reject_symlinks=True)
             report_raw = read_text_strict(report_path)
@@ -157,11 +171,28 @@ def main() -> int:
                 )
                 tx.add_text(safe_led, orig_led.rstrip() + note, base_dir=root)
 
+        # Include signed `promoted` state file update inside the SAME transaction!
+        if state_rec.get("status") == "approved":
+            next_state = build_next_chapter_state(
+                root,
+                chapter_number=ch_num,
+                new_status="promoted",
+                draft_path=draft_path,
+                packet_path=pkt_path,
+                permissions=perms,
+                note="promoted via promote_chapter.py",
+            )
+            tx.add_text(
+                state_file_path(root, ch_num),
+                json.dumps(next_state, ensure_ascii=False, indent=2) + "\n",
+                base_dir=root,
+            )
+
         tx_res = tx.commit(keep_backups=False)
         if tx_res.status == "preflight_failed":
             return emit_error(exit_codes.IO_ERROR, f"preflight failed: {tx_res.failed}", as_json=as_json)
         if tx_res.status in {"partial_rolled_back", "partial_needs_recovery"}:
-            payload = {
+            emit_output({
                 "status": "PARTIAL",
                 "exit_code": exit_codes.PARTIAL,
                 "exit_name": "PARTIAL",
@@ -171,19 +202,8 @@ def main() -> int:
                 "failed": tx_res.failed,
                 "rollback_errors": tx_res.rollback_errors,
                 "recovery_paths": tx_res.recovery_paths,
-            }
-            emit_output(payload, as_json=as_json, text_lines=[f"[PARTIAL] {tx_res.status} written={tx_res.written_files} unwritten={tx_res.unwritten_files}"])
+            }, as_json=as_json)
             return exit_codes.PARTIAL
-
-        if not args.dry_run and state_rec.get("status") == "approved":
-            save_chapter_state(
-                root,
-                chapter_number=ch_num,
-                new_status="promoted",
-                draft_path=draft_path,
-                permissions=perms,
-                note="promoted via promote_chapter.py",
-            )
 
         payload = {
             "status": tx_res.status,

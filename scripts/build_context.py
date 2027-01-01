@@ -37,6 +37,7 @@ def main() -> int:
     parser.add_argument("--obsidian-vault", default=None)
     parser.add_argument("--obsidian-query", default="")
     parser.add_argument("--allow-obsidian-read", action="store_true")
+    parser.add_argument("--allow-draft-write", action="store_true", help="显式授予 --out 写入 drafts/ 的 draft:write 权限")
     parser.add_argument("--allow-canon-write", action="store_true", help="显式允许 --out 写到 drafts/ 之外（project:memory:write）")
     parser.add_argument("--force", action="store_true", help="显式允许覆盖已存在目标文件")
     parser.add_argument("--no-obsidian", action="store_true")
@@ -53,6 +54,8 @@ def main() -> int:
         grants: list[str] = []
         if args.allow_obsidian_read and not args.no_obsidian:
             grants.append("context:obsidian:read")
+        if args.allow_draft_write:
+            grants.append("draft:write")
         if args.allow_canon_write:
             grants.append("project:memory:write")
         perms = PermissionSet.from_grants(grants)

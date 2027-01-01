@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""ChapterFlow v0.2.1 Obsidian auto-asset sync.
+"""ChapterFlow v0.2.3 Obsidian auto-asset sync with unified transactional dual-write & PARTIAL=5.
 
-Security closure:
+Security guarantees:
 - Requires explicit `--obsidian-vault` AND `--allow-obsidian-write`.
 - Validates BOTH chapter_file AND report_file stay strictly inside project_root (no symlinks).
-- Verifies persisted `approved` state & unchanged `draft_hash` instead of trusting a self-reported flag!
-- Uses SHA-256 verified block markers; refuses to overwrite forged/user-edited blocks.
-- Emits stable JSON errors on invalid CLI arguments.
+- Verifies HMAC-signed `approved` state & real draft/packet/evidence SHA-256 unless
+  explicit `--allow-unconfirmed-proposal` is supplied.
+- Commits BOTH auto-asset notes inside ONE MultiFileTransaction; rollback failure emits PARTIAL=5.
 """
 
 from __future__ import annotations
@@ -21,12 +21,12 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from lib import exit_codes  # noqa: E402
-from lib.atomic_io import ensure_within_base, reject_symlink_path  # noqa: E402
+from lib.atomic_io import MultiFileTransaction, ensure_within_base, reject_symlink_path  # noqa: E402
 from lib.chapter_utils import extract_chapter_num, validate_chapter_num  # noqa: E402
 from lib.encoding import ChapterFlowIOError, configure_utf8_io, read_text_strict  # noqa: E402
 from lib.md_blocks import BlockConflictError  # noqa: E402
 from lib.metrics import extract_prose_paragraphs  # noqa: E402
-from lib.obsidian import resolve_vault_for_operation, upsert_auto_asset_note  # noqa: E402
+from lib.obsidian import prepare_auto_asset_upsert, resolve_vault_for_operation  # noqa: E402
 from lib.permissions import PermissionSet, ScopeDeniedError  # noqa: E402
 from lib.reporting import JsonFriendlyParser, emit_error, emit_output, map_exception_to_exit_code  # noqa: E402
 from lib.state import InvalidStateTransitionError, verify_approved_chapter  # noqa: E402
@@ -67,19 +67,22 @@ def _meaningful(val: str) -> bool:
 def main() -> int:
     configure_utf8_io()
     as_json = "--json" in sys.argv
-    parser = JsonFriendlyParser(description="ChapterFlow v0.2.1 Obsidian 自动资产安全回写脚本")
+    parser = JsonFriendlyParser(description="ChapterFlow v0.2.3 Obsidian 自动资产事务安全回写脚本")
     parser.add_argument("project_dir")
     parser.add_argument("chapter_file")
     parser.add_argument("--report", default=None)
+    parser.add_argument("--packet", default=None)
+    parser.add_argument("--evidence", default=None)
     parser.add_argument("--book", default=None)
     parser.add_argument("--obsidian-vault", default=None)
     parser.add_argument("--allow-obsidian-write", action="store_true")
-    parser.add_argument("--allow-unconfirmed-proposal", action="store_true", help="显式允许仅以 UNCONFIRMED_PROPOSAL 标签写入草稿提案")
+    parser.add_argument("--allow-unconfirmed-proposal", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--json", action="store_true")
 
     try:
         args = parser.parse_args()
+        as_json = args.json
         perms = PermissionSet.from_grants(["obsidian:write"] if args.allow_obsidian_write else [])
         perms.require("obsidian:write", "pass --allow-obsidian-write to authorize Obsidian writes")
 
@@ -98,7 +101,6 @@ def main() -> int:
         reject_symlink_path(project_root)
         project_root = project_root.resolve()
 
-        # P1.1: Strictly validate chapter and report paths inside project_root!
         ch_path = ensure_within_base(Path(args.chapter_file), project_root, reject_symlinks=True)
         prose_raw = read_text_strict(ch_path)
         title, paras = extract_prose_paragraphs(prose_raw)
@@ -107,14 +109,16 @@ def main() -> int:
             raise ValueError(f"cannot determine valid positive chapter number from {ch_path.name}")
         validate_chapter_num(ch_num)
 
-        # P1.4: Verify persisted approval state & hash instead of trusting a self-reported flag!
+        pkt_path = ensure_within_base(Path(args.packet), project_root, reject_symlinks=True) if args.packet else None
+        ev_path = ensure_within_base(Path(args.evidence), project_root, reject_symlinks=True) if args.evidence else None
+
         try:
-            verify_approved_chapter(project_root, ch_num, ch_path)
+            verify_approved_chapter(project_root, ch_num, ch_path, packet_path=pkt_path, evidence_path=ev_path)
             status_tag = "APPROVED"
         except InvalidStateTransitionError as state_exc:
             if not args.allow_unconfirmed_proposal:
                 raise InvalidStateTransitionError(
-                    f"sync refuses unapproved/tampered chapter without --allow-unconfirmed-proposal: {state_exc}"
+                    f"sync refuses unapproved/unsigned/tampered chapter without --allow-unconfirmed-proposal: {state_exc}"
                 ) from state_exc
             status_tag = "UNCONFIRMED_PROPOSAL"
 
@@ -137,24 +141,53 @@ def main() -> int:
         entry_key = f"{book_title}:{ch_label}"
         last_para = paras[-1] if paras else ""
 
-        written: list[dict[str, Any]] = []
         hooks_header = "# 钩子与断章库（自动沉淀复用）\n"
         hook_body = "\n".join([
             f"### 《{book_title}》{title or ch_label} [{status_tag}]",
             f"- **承接卡点**：{mem['next_hook'] if _meaningful(mem['next_hook']) else '见章末实录'}",
             f"- **章末实录**：{last_para}",
         ])
-        written.append(upsert_auto_asset_note(vault_dir, "钩子与断章库.md", hooks_header, entry_key, hook_body, permissions=perms, dry_run=args.dry_run))
-
         mem_header = f"# 《{book_title}》连载记忆提案\n"
         mem_lines = [f"### {title or ch_label} [{status_tag}]"]
         for label, key in [("核心事件", "events"), ("人物状态", "character_changes"), ("伏笔变动", "foreshadowing"), ("重复风险提示", "cooldown"), ("下章承接点", "next_hook")]:
             if _meaningful(mem[key]):
                 mem_lines.append(f"- **{label}**：{mem[key]}")
-        written.append(upsert_auto_asset_note(vault_dir, f"{book_title}/连载记忆与伏笔.md", mem_header, entry_key, "\n".join(mem_lines), permissions=perms, dry_run=args.dry_run))
 
-        payload = {"status": "dry_run" if args.dry_run else "synced", "entry_status": status_tag, "chapter": ch_label, "written": written}
-        emit_output(payload, as_json=as_json, text_lines=[f"[{payload['status'].upper()}] {entry_key} [{status_tag}]"] + [f"  - {w['action']}: {w['file']}" for w in written])
+        # Prepare BOTH verified blocks and commit in ONE MultiFileTransaction!
+        p1 = prepare_auto_asset_upsert(vault_dir, "钩子与断章库.md", hooks_header, entry_key, hook_body, permissions=perms)
+        p2 = prepare_auto_asset_upsert(vault_dir, f"{book_title}/连载记忆与伏笔.md", mem_header, entry_key, "\n".join(mem_lines), permissions=perms)
+
+        tx = MultiFileTransaction(dry_run=args.dry_run)
+        written_meta: list[dict[str, Any]] = []
+        for prep in (p1, p2):
+            if prep["action"] != "unchanged":
+                tx.add_text(prep["target"], prep["content"], base_dir=prep["auto_root"])
+            written_meta.append({"file": prep["rel_file"], "action": prep["action"], "digest": prep["digest"]})
+
+        tx_res = tx.commit(keep_backups=False)
+        if tx_res.status == "preflight_failed":
+            return emit_error(exit_codes.IO_ERROR, f"obsidian dual-write preflight failed: {tx_res.failed}", as_json=as_json)
+        if tx_res.status in {"partial_rolled_back", "partial_needs_recovery"}:
+            emit_output({
+                "status": "PARTIAL",
+                "exit_code": exit_codes.PARTIAL,
+                "exit_name": "PARTIAL",
+                "tx_status": tx_res.status,
+                "written_files": tx_res.written_files,
+                "unwritten_files": tx_res.unwritten_files,
+                "failed": tx_res.failed,
+                "rollback_errors": tx_res.rollback_errors,
+                "recovery_paths": tx_res.recovery_paths,
+            }, as_json=as_json)
+            return exit_codes.PARTIAL
+
+        payload = {
+            "status": "dry_run" if args.dry_run else "synced",
+            "entry_status": status_tag,
+            "chapter": ch_label,
+            "written": written_meta,
+        }
+        emit_output(payload, as_json=as_json, text_lines=[f"[{payload['status'].upper()}] {entry_key} [{status_tag}]"] + [f"  - {w['action']}: {w['file']}" for w in written_meta])
         return exit_codes.OK
     except InvalidStateTransitionError as exc:
         return emit_error(exit_codes.CHECK_FAILED, f"STATE_LOCK_FAILED: {exc}", as_json=as_json)

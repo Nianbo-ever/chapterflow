@@ -21,6 +21,7 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 
 from lib.context_builder import build_context  # noqa: E402
 from lib.obsidian import index_and_query_notes  # noqa: E402
+from lib.permissions import PermissionSet  # noqa: E402
 
 
 class TestPerformanceTargets(unittest.TestCase):
@@ -32,7 +33,7 @@ class TestPerformanceTargets(unittest.TestCase):
             (proj / "chapters").mkdir(parents=True)
             for i in range(1, 101):
                 (proj / "chapters" / f"ch{i:03d}.md").write_text(f"# 第{i}章\n宋明远完成第{i}次巡检。\n", encoding="utf-8")
-            pkt = build_context(proj, target_chapter=101, dry_run=False)
+            pkt = build_context(proj, target_chapter=101, permissions=PermissionSet.default(), dry_run=False)
             self.assertLess(pkt["telemetry"]["elapsed_ms"], 2000.0, f"took {pkt['telemetry']['elapsed_ms']}ms")
             print(f"\n[PERF] 100 chapters (~25B/file, warm cache=no): {pkt['telemetry']['elapsed_ms']}ms | scanned={pkt['telemetry']['scanned_files']} | bytes={pkt['telemetry']['bytes_read']}")
 
@@ -45,10 +46,10 @@ class TestPerformanceTargets(unittest.TestCase):
             for i in range(1, 1001):
                 (proj / "chapters" / f"ch{i:04d}.md").write_text(f"# 第{i}章\n巡检记录{i}。\n", encoding="utf-8")
             # Warm cache.
-            _ = build_context(proj, target_chapter=1001, dry_run=False)
+            _ = build_context(proj, target_chapter=1001, permissions=PermissionSet.default(), dry_run=False)
             # Incremental build after adding 1 chapter.
             (proj / "chapters" / "ch1001.md").write_text("# 第1001章\n新增章节记录。\n", encoding="utf-8")
-            pkt = build_context(proj, target_chapter=1002, dry_run=False)
+            pkt = build_context(proj, target_chapter=1002, permissions=PermissionSet.default(), dry_run=False)
             self.assertLess(pkt["telemetry"]["elapsed_ms"], 5000.0, f"took {pkt['telemetry']['elapsed_ms']}ms")
             print(f"[PERF] 1000 chapters incremental (~25B/file, warm cache=yes, +1 file): {pkt['telemetry']['elapsed_ms']}ms | scanned={pkt['telemetry']['scanned_files']} | bytes={pkt['telemetry']['bytes_read']}")
 

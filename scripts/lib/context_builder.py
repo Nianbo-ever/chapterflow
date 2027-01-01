@@ -16,13 +16,14 @@ from .chapter_utils import (
     extract_chapter_num,
     filter_future_lines,
     parse_chapter_range,
+    scan_unstructured_future_risks,
     validate_chapter_num,
 )
 from .config import anonymize_label, get_local_cache_dir
 from .encoding import ChapterFlowIOError, read_text_strict
 from .metrics import CJK_RE, QUOTE_RE, extract_prose_paragraphs
 from .obsidian import index_and_query_notes, resolve_vault_for_operation
-from .permissions import PermissionSet
+from .permissions import PermissionSet, ScopeDeniedError
 from .state import assert_not_state_dir
 
 SKIP_SUFFIX_RE = re.compile(r"(?:_brief|_report|_context|_outline|_arc|_plan|_notes?|_packet)$", re.IGNORECASE)
@@ -231,9 +232,9 @@ def _parse_ledger(path: Path, target_chapter: int, *, mode: str = "conceive") ->
                 redacted += 1
                 continue
             age = (target_chapter - planted_ch) if planted_ch is not None else None
-            win_rng = parse_chapter_range(window) if window else None
-            # In strict write mode, do NOT reveal unreached future recovery windows!
-            if mode == "write" and win_rng is not None and win_rng[0] > target_chapter:
+            win_rng = parse_chapter_range(window, allow_unlabeled=True) if window else None
+            # In strict write mode, hide future recovery windows whose start OR end exceeds target_chapter!
+            if mode == "write" and win_rng is not None and win_rng[1] > target_chapter:
                 redacted += 1
                 continue
             urgency = "常规挂账"
@@ -344,11 +345,16 @@ def _parse_wna_future_safe(vault_dir: Path, target_chapter: int, *, mode: str = 
         target_label = ""
         if isinstance(rec, dict):
             sc = rec.get("startChapter")
-            if isinstance(sc, int) and sc > target_chapter and (planted_ch is None or mode == "write"):
+            ec = rec.get("endChapter")
+            if mode == "write":
+                if (isinstance(ec, int) and ec > target_chapter) or (isinstance(sc, int) and sc > target_chapter):
+                    redacted += 1
+                    continue
+            elif isinstance(sc, int) and sc > target_chapter and planted_ch is None:
                 redacted += 1
                 continue
             if isinstance(sc, int):
-                target_label = f"第{sc}章"
+                target_label = f"第{sc}章" if not isinstance(ec, int) or ec == sc else f"第{sc}-{ec}章"
         _, r1 = filter_future_lines(title, target_chapter)
         _, r2 = filter_future_lines(desc, target_chapter)
         if r1 or r2:
@@ -403,7 +409,9 @@ def build_context(
     if mode not in {"conceive", "write"}:
         raise ValueError(f"invalid context mode '{mode}', expected 'conceive' or 'write'")
     t0 = time.perf_counter()
-    perms = permissions or PermissionSet.default()
+    if permissions is None:
+        raise ScopeDeniedError("context:project:read", "explicit PermissionSet is required (permissions=None never auto-grants)")
+    perms = permissions
     perms.require("context:project:read", "reading project directory requires context:project:read")
 
     if count < 1 or count > 20:
@@ -599,8 +607,18 @@ def build_context(
     ctx_mode = "standard_memory" if has_std else ("cold_start_prose_only" if all_chapters else "fresh_project_no_context")
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
+    # Collect unstructured spoiler-cue risk hints in strict write mode (never silently pass!).
+    unstructured_risks: list[dict[str, Any]] = []
+    if mode == "write":
+        unstructured_risks.extend(scan_unstructured_future_risks(setting_excerpt, "memory/setting.md"))
+        unstructured_risks.extend(scan_unstructured_future_risks(ledger_info.get("character_status", ""), "memory/ledger.md"))
+        if prev_anchor:
+            unstructured_risks.extend(scan_unstructured_future_risks(prev_anchor.get("tail_text", ""), "prev_anchor"))
+        for rs in recent_summaries:
+            unstructured_risks.extend(scan_unstructured_future_risks(rs.get("body", ""), f"summaries:ch{rs.get('chapter')}"))
+
     packet: dict[str, Any] = {
-        "schema_version": "2.2.0",
+        "schema_version": "2.3.0",
         "project_ref": anonymize_label(str(project_root)),
         "context_mode": mode,
         "memory_mode": ctx_mode,
@@ -615,6 +633,7 @@ def build_context(
         "ledger": ledger_info,
         "outline_window": outline_window,
         "obsidian_references": obsidian_info,
+        "unstructured_future_risk_hints": unstructured_risks,
         "telemetry": {
             "scanned_files": scanned_files,
             "bytes_read": bytes_read,
@@ -715,6 +734,12 @@ def render_context_markdown(packet: dict[str, Any]) -> str:
             for tn in wna.get("timeline_nodes", []):
                 lines.append(f"- [时间线] {tn['time']} {tn['title']}")
 
+    if packet.get("unstructured_future_risk_hints"):
+        lines.append("")
+        lines.append("## 9. 未结构化未来剧透风险候选（REVIEW_REQUIRED）")
+        for rk in packet["unstructured_future_risk_hints"][:10]:
+            lines.append(f"- [{rk['source']}:L{rk['line']}] 线索词 `{rk['cue']}`：{rk['snippet']}")
+
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -730,10 +755,11 @@ def write_context_output(
 ) -> dict[str, Any]:
     """Write context output strictly inside project_root/drafts/ by default.
 
-    Protects drafts/.state/, existing drafts/reports/packets (without force=True),
-    and Canon directories (requires project:memory:write + allow_canon_write=True).
+    v0.2.3 security: permissions MUST be explicitly passed (None raises ScopeDeniedError!).
     """
-    perms = permissions or PermissionSet.default()
+    if permissions is None:
+        raise ScopeDeniedError("draft:write", "explicit PermissionSet is required (permissions=None never auto-grants)")
+    perms = permissions
     base_root = project_root.resolve()
     drafts_dir = ensure_within_base(base_root / "drafts", base_root, reject_symlinks=True)
     raw = Path(out_arg)

@@ -90,7 +90,7 @@ class TestContextAndWriterPacket(unittest.TestCase):
         tampered["rendered_markdown_chars"] = pkt["rendered_markdown_chars"] + 1
         self.assertFalse(verify_packet_hash(tampered))
 
-        # Nested forbidden key & nested legacy contamination term MUST raise!
+        # Nested forbidden key & nested legacy contamination term & self-approval in registered_entities MUST raise!
         with self.assertRaises(ValueError):
             build_writer_packet(**self._sample_packet_kwargs(
                 scene_contracts=[{"scene_id": "s1", "nested": {"review_checklist": ["leak"]}}]
@@ -98,6 +98,10 @@ class TestContextAndWriterPacket(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_writer_packet(**self._sample_packet_kwargs(
                 characters=[{"name": "宋明远", "desire": "偷拿尿素袋", "does_not_know": [], "voice": "简"}]
+            ))
+        with self.assertRaises(ValueError):
+            build_writer_packet(**self._sample_packet_kwargs(
+                registered_entities=["宋明远", "周衍"]
             ))
 
     def test_context_recalls_prior_and_blocks_wna_future(self) -> None:
@@ -116,6 +120,7 @@ class TestContextAndWriterPacket(unittest.TestCase):
             (wna_dir / "data.json").write_text(json.dumps({
                 "foreshadowing": [
                     {"title": "旧湿手印", "plantedChapter": 2, "status": "pending", "expectedRecovery": {"kind": "chapter", "startChapter": 4}},
+                    {"title": "跨窗伏笔", "plantedChapter": 1, "status": "pending", "expectedRecovery": {"kind": "chapter", "startChapter": 2, "endChapter": 8}},
                     {"title": "第12章大揭秘", "status": "pending", "expectedRecovery": {"kind": "chapter", "startChapter": 12}},
                 ],
                 "timeline": [
@@ -131,7 +136,7 @@ class TestContextAndWriterPacket(unittest.TestCase):
             self.assertNotIn("未来", json.dumps(pkt_w, ensure_ascii=False))
             self.assertEqual(pkt_w["obsidian_references"]["webnovel_assistant"]["foreshadowing_alerts"], [])
             pkt = build_context(proj, target_chapter=3, mode="conceive", permissions=perms, explicit_obsidian_vault=str(vault), dry_run=True)
-            self.assertEqual([f["title"] for f in pkt["obsidian_references"]["webnovel_assistant"]["foreshadowing_alerts"]], ["旧湿手印"])
+            self.assertEqual([f["title"] for f in pkt["obsidian_references"]["webnovel_assistant"]["foreshadowing_alerts"]], ["旧湿手印", "跨窗伏笔"])
             self.assertEqual([t["title"] for t in pkt["obsidian_references"]["webnovel_assistant"]["timeline_nodes"]], ["停水检修"])
 
     def test_run_manifest_schema_and_redaction(self) -> None:

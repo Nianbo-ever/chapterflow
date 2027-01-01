@@ -1,12 +1,14 @@
-"""Deterministic Skill/mode/permission-suggestion router (v0.2.2).
+"""Deterministic Skill/mode/permission-suggestion router (v0.2.3).
 
-Key fixes:
-- Outputs `suggested_permissions` (with `authorization_status: NOT_GRANTED_ADVISORY_ONLY`),
-  never claiming authorization!
-- Rejects Tomato food/cooking false triggers ('番茄炒蛋'/'番茄牛肉食谱'/'番茄酱').
-- Handles negated Obsidian READ ('不要读 Obsidian' / '别访问 Obsidian') as well as negated writes.
-- Evaluates negation scope per clause so unrelated constraints don't clobber valid actions.
-- Handles compound multi-stage intents cleanly.
+Key upgrades:
+- Polish-only requests without plot/structure/ending changes hand off to `humanizer-zh`
+  EVEN when `ChapterFlow` is explicitly mentioned!
+- Clause-scoped parsing handles:
+  - double negation ('不是不写第5章', '并非不能读本地项目') -> affirmative!
+  - affirmative clause override ('不要读 Obsidian，改为读本地项目', '不要回写 Obsidian，但可以写草稿')!
+  - compound multi-stage task lists ('先审第3章，再做L2精修，最后构思第4章') -> `pipeline_stages`!
+- Minimal default permissions (`draft:write` is NOT default-suggested unless mode actually writes drafts or explicitly requested!).
+- Tomato food/cooking false triggers stay blocked.
 """
 
 from __future__ import annotations
@@ -27,7 +29,6 @@ EXPLICIT_CHAPTERFLOW_RE = re.compile(
     r"writer[\s_-]*packet|因果图|实体注册表|obsidian\s*(?:钩子|断章|伏笔|资产|自动沉淀)|webnovel\s*assistant",
     re.IGNORECASE,
 )
-# Also allow bare '番茄' ONLY when clearly accompanied by novel-writing context!
 TOMATO_NOVEL_CONTEXT_RE = re.compile(
     r"(?<!非)番茄.*(?:小说|连载|章节|细纲|大纲|审稿|去\s*ai\s*味|第\s*\d+\s*章|钩子|门禁|写作|开书|开新书|节奏|"
     r"book\s*contract|构思|下一章|这章|赛博|科幻|悬疑|都市脑洞|末世|怪谈|女频|古言|高武|路子|思路)",
@@ -39,8 +40,8 @@ HUMANIZER_ONLY_RE = re.compile(
     re.IGNORECASE,
 )
 PURE_POLISH_NO_PLOT_RE = re.compile(
-    r"(?:不改剧情|不动剧情|不要动剧情|不改结构|不改章末|不要改结尾|保留原结构).{0,8}(?:润色|去\s*ai\s*味|降\s*ai)|"
-    r"(?:润色|去\s*ai\s*味).{0,8}(?:不改剧情|不动剧情|不要动剧情|不改结构|不改章末|不要改结尾)",
+    r"(?:不改剧情|不动剧情|不要动剧情|不改结构|不改章末|不要改结尾|保留原结构).{0,12}(?:润色|去\s*ai\s*味|降\s*ai)|"
+    r"(?:润色|去\s*ai\s*味).{0,12}(?:不改剧情|不动剧情|不要动剧情|不改结构|不改章末|不要改结尾)",
     re.IGNORECASE,
 )
 MULTI_LINE_CANON_RE = re.compile(
@@ -59,10 +60,19 @@ GENERIC_MENTION_ONLY_RE = re.compile(
     r"^(?:给我)?(?:讲个|聊点|随便写点|续写一段|润色一下|玩个梗|模仿某作者)?(?:小说|故事|段子|笑话|文章)?[。！?？]?$"
 )
 
-# Clause-level negation detectors.
+# Double negation normalization BEFORE single negation scanning!
+DOUBLE_NEG_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"(?:不是|并非|并不是|也不|绝非)\s*(?:不|不能|不要|别)\s*(写正文|写第\s*\d+\s*章|写草稿|写)"), r"可以\1"),
+    (re.compile(r"(?:不是|并非|并不是)\s*(?:不能|不要|不)\s*(读|读取|访问)"), r"可以\1"),
+    (re.compile(r"(?:不是|并非|并不是)\s*(?:不能|不要|不)\s*(回写|写入|同步)"), r"可以\1"),
+]
+
 NEGATED_WRITE_BODY_RE = re.compile(r"(?:先别|不要|别|暂不|暂勿|禁止|不用|先不)\s*(?:写正文|出正文|写第\s*\d+\s*章|生成正文|动笔)")
+AFFIRM_DRAFT_WRITE_RE = re.compile(r"(?:但|改为|改用|可以|允许|帮我|请)?\s*(?:写草稿|写正文|出正文|写入草稿|生成草稿)")
 NEGATED_OBSIDIAN_READ_RE = re.compile(r"(?:不要|别|禁止|暂不|不用|绝不|不许|不)\s*(?:读|读取|访问|查|检索|看|碰).{0,8}obsidian|obsidian.{0,6}(?:不要读|别读|不读|禁止读|禁止读取)", re.IGNORECASE)
+AFFIRM_OBSIDIAN_READ_RE = re.compile(r"(?:但|改为|可以|允许)\s*(?:读|读取|访问|查).{0,8}obsidian", re.IGNORECASE)
 NEGATED_OBSIDIAN_WRITE_RE = re.compile(r"(?:不要|别|禁止|暂不|不用|绝不|不许|不)\s*(?:回写|写入|同步|沉淀).{0,10}obsidian|obsidian.{0,6}(?:只读|不写入|别回写|不要回写)", re.IGNORECASE)
+AFFIRM_OBSIDIAN_WRITE_RE = re.compile(r"(?:但|改为|可以|允许)\s*(?:回写|写入|同步).{0,8}obsidian", re.IGNORECASE)
 NEGATED_PROMOTE_RE = re.compile(r"(?:不要|别|禁止|暂不|不用|绝不|不许|先不)\s*(?:定稿|转正|入库|promote|晋升|覆盖\s*canon|写入正式记忆)", re.IGNORECASE)
 CONCEIVE_HINT_RE = re.compile(
     r"联系上下文|构思下一章|构思第\s*\d+\s*章|怎么接|连推.*章|后续\s*\d+\s*[-–~至到]\s*\d+\s*章|几套走向|下一章怎么写|"
@@ -73,7 +83,7 @@ CONCEIVE_HINT_RE = re.compile(
 MODE_PATTERNS: list[tuple[str, str, re.Pattern[str]]] = [
     ("deslop", "rewrite", re.compile(r"去\s*ai\s*味|deslop|精修|洗稿去痕|去痕|去套话|消除.*(?:ai\s*)?套话|L[123]\s*(?:档|精修)|润色.*(?:草稿|去痕)", re.IGNORECASE)),
     ("conceive", "outline", CONCEIVE_HINT_RE),
-    ("write", "chapter", re.compile(r"(?:写|出|生成|续写)第\s*\d+\s*章(?!\s*(?:细纲|大纲|卷纲|规划|因果图|场景合同|章节\s*brief|章末钩子))|出章闭环|write[\s_-]*flow|写下一章|写正文", re.IGNORECASE)),
+    ("write", "chapter", re.compile(r"(?:写|出|生成|续写)第\s*\d+\s*章(?!\s*(?:细纲|大纲|卷纲|规划|因果图|场景合同|章节\s*brief|章末钩子))|出章闭环|write[\s_-]*flow|写下一章|写正文|写草稿", re.IGNORECASE)),
     ("review", "review", re.compile(r"审稿|只审|审第\s*\d+\s*章|先审第\s*\d+\s*章|只出问题清单|检查第\s*\d+\s*章|检查.*草稿|体检|门禁|黄金三章联检|逻辑审计|语言校对|比喻检查|实体检查|只审不改|质检|复盘", re.IGNORECASE)),
     ("plan", "outline", re.compile(r"开新书|开书|定设定|book\s*contract|细纲|大纲|卷纲|规划|场景合同|因果图|实体预算", re.IGNORECASE)),
     ("craft", "reference", re.compile(r"实测(?:数据|指纹|基线|节奏)|节奏指纹|技法参考|查一下.*(?:基准|节奏|钩子|机制)|怎么设计.*钩子|机制包|作者风味对比", re.IGNORECASE)),
@@ -92,51 +102,97 @@ CHAPTER_SINGLE_EXTRACT_RE = re.compile(r"第\s*(\d+)\s*章")
 DESLOP_LEVEL_RE = re.compile(r"\b(L[123])\b", re.IGNORECASE)
 
 
+def _normalize_double_negations(text: str) -> tuple[str, bool]:
+    out = text
+    hit = False
+    for pat, repl in DOUBLE_NEG_PATTERNS:
+        new_out, n = pat.subn(repl, out)
+        if n > 0:
+            hit = True
+            out = new_out
+    return out, hit
+
+
 def parse_request(text: str) -> dict[str, Any]:
     raw = (text or "").strip()
     if not raw:
         return {
             "should_trigger": False, "selected_skill": "none", "mode": None,
-            "reason": "empty request", "task": None,
+            "pipeline_stages": [], "reason": "empty request", "task": None,
             "suggested_permissions": [], "authorization_status": "NOT_GRANTED_ADVISORY_ONLY",
         }
 
-    # Immediate guard against Tomato food/recipe false triggers!
+    # Immediate guard against Tomato food/recipe false triggers.
     if TOMATO_FOOD_RE.search(raw) and not re.search(r"chapterflow|小说|网文|连载|第\s*\d+\s*章|细纲|审稿|门禁", raw, re.IGNORECASE):
         return {
             "should_trigger": False, "selected_skill": "none", "mode": None,
-            "reason": "culinary/produce '番茄' mention is unrelated to Tomato Novel",
+            "pipeline_stages": [], "reason": "culinary/produce '番茄' mention is unrelated to Tomato Novel",
             "task": None, "suggested_permissions": [], "authorization_status": "NOT_GRANTED_ADVISORY_ONLY",
         }
 
-    # Clause-scoped negation evaluation.
-    clauses = [c.strip() for c in re.split(r"[，,；;。！？!\?]+", raw) if c.strip()]
-    negate_write_body = any(NEGATED_WRITE_BODY_RE.search(c) for c in clauses)
-    negate_obs_read = any(NEGATED_OBSIDIAN_READ_RE.search(c) for c in clauses)
-    negate_obs_write = any(NEGATED_OBSIDIAN_WRITE_RE.search(c) for c in clauses)
-    negate_promote = any(NEGATED_PROMOTE_RE.search(c) for c in clauses)
+    # Polish-only handoff to humanizer-zh EVEN when ChapterFlow is explicitly mentioned!
+    if PURE_POLISH_NO_PLOT_RE.search(raw) or (HUMANIZER_ONLY_RE.search(raw) and not re.search(r"门禁|因果图|实体|审稿", raw)):
+        return {
+            "should_trigger": False, "selected_skill": "humanizer-zh", "mode": None,
+            "pipeline_stages": [],
+            "reason": "polish-only request without plot/structure/ending changes hands off to humanizer-zh (even if ChapterFlow is named)",
+            "task": None, "suggested_permissions": [], "authorization_status": "NOT_GRANTED_ADVISORY_ONLY",
+        }
 
-    cleaned_clauses = []
+    # Normalize double negations before clause-level scope evaluation.
+    normalized, has_double_neg = _normalize_double_negations(raw)
+    clauses = [c.strip() for c in re.split(r"[，,；;。！？!\?]+", normalized) if c.strip()]
+
+    # Evaluate negation & later affirmative overrides sequentially by clause scope!
+    negate_write_body = False
+    negate_obs_read = False
+    negate_obs_write = False
+    negate_promote = False
+    affirm_draft_override = False
+    affirm_obs_read = False
+    affirm_obs_write = False
+
+    cleaned_clauses: list[str] = []
     for c in clauses:
-        if NEGATED_WRITE_BODY_RE.search(c):
-            c = NEGATED_WRITE_BODY_RE.sub("", c)
-        if NEGATED_OBSIDIAN_READ_RE.search(c):
-            c = NEGATED_OBSIDIAN_READ_RE.sub("", c)
-        if NEGATED_OBSIDIAN_WRITE_RE.search(c):
-            c = NEGATED_OBSIDIAN_WRITE_RE.sub("", c)
-        if NEGATED_PROMOTE_RE.search(c):
-            c = NEGATED_PROMOTE_RE.sub("", c)
-        if c.strip():
-            cleaned_clauses.append(c.strip())
+        cc = c
+        if NEGATED_WRITE_BODY_RE.search(cc):
+            negate_write_body = True
+            cc = NEGATED_WRITE_BODY_RE.sub("", cc)
+        elif re.match(r"^(?:但|不过|改为|改用|允许|可以)", cc) and AFFIRM_DRAFT_WRITE_RE.search(cc):
+            negate_write_body = False
+            affirm_draft_override = True
+
+        if NEGATED_OBSIDIAN_READ_RE.search(cc):
+            negate_obs_read = True
+            cc = NEGATED_OBSIDIAN_READ_RE.sub("", cc)
+        elif AFFIRM_OBSIDIAN_READ_RE.search(cc):
+            negate_obs_read = False
+            affirm_obs_read = True
+
+        if NEGATED_OBSIDIAN_WRITE_RE.search(cc):
+            negate_obs_write = True
+            cc = NEGATED_OBSIDIAN_WRITE_RE.sub("", cc)
+        elif AFFIRM_OBSIDIAN_WRITE_RE.search(cc):
+            negate_obs_write = False
+            affirm_obs_write = True
+
+        if NEGATED_PROMOTE_RE.search(cc):
+            negate_promote = True
+            cc = NEGATED_PROMOTE_RE.sub("", cc)
+
+        if cc.strip():
+            cleaned_clauses.append(cc.strip())
+
     cleaned_for_mode = "，".join(cleaned_clauses)
 
-    has_explicit_cf = bool(EXPLICIT_CHAPTERFLOW_RE.search(raw)) or bool(TOMATO_NOVEL_CONTEXT_RE.search(raw))
-    has_conceive_cue = bool(CONCEIVE_HINT_RE.search(raw))
-    wants_tomato = bool(re.search(r"(?<!非)番茄", raw)) and not bool(TOMATO_FOOD_RE.search(raw))
-    # Only suggest obsidian read if Obsidian appears in an affirmative (non-negated) clause!
-    wants_obsidian_read = (not negate_obs_read) and bool(re.search(r"obsidian", cleaned_for_mode, re.IGNORECASE))
-    wants_obsidian_write = (not negate_obs_write) and bool(
-        re.search(r"(?:回写|写入|同步|沉淀).{0,8}obsidian|obsidian.{0,8}(?:回写|写入|同步|沉淀)", cleaned_for_mode, re.IGNORECASE)
+    has_explicit_cf = bool(EXPLICIT_CHAPTERFLOW_RE.search(normalized)) or bool(TOMATO_NOVEL_CONTEXT_RE.search(normalized))
+    has_conceive_cue = bool(CONCEIVE_HINT_RE.search(normalized))
+    wants_tomato = bool(re.search(r"(?<!非)番茄", normalized)) and not bool(TOMATO_FOOD_RE.search(normalized))
+    wants_obsidian_read = affirm_obs_read or ((not negate_obs_read) and bool(re.search(r"obsidian", cleaned_for_mode, re.IGNORECASE)))
+    wants_obsidian_write = affirm_obs_write or (
+        (not negate_obs_write) and bool(
+            re.search(r"(?:回写|写入|同步|沉淀).{0,8}obsidian|obsidian.{0,8}(?:回写|写入|同步|沉淀)", cleaned_for_mode, re.IGNORECASE)
+        )
     )
     wants_promote = (not negate_promote) and bool(
         re.search(r"定稿|转正|入库|promote|晋升.*canon", cleaned_for_mode, re.IGNORECASE)
@@ -145,28 +201,21 @@ def parse_request(text: str) -> dict[str, Any]:
     if NON_NOVEL_RE.search(raw) and not has_explicit_cf and not re.search(r"小说|网文|第\s*\d+\s*章|细纲|审稿|去\s*ai\s*味", raw, re.IGNORECASE):
         return {
             "should_trigger": False, "selected_skill": "none", "mode": None,
-            "reason": "unrelated non-novel task", "task": None,
+            "pipeline_stages": [], "reason": "unrelated non-novel task", "task": None,
             "suggested_permissions": [], "authorization_status": "NOT_GRANTED_ADVISORY_ONLY",
         }
 
-    # Explicit handoff precedence.
     if not re.search(r"chapterflow", raw, re.IGNORECASE):
-        if PURE_POLISH_NO_PLOT_RE.search(raw) or HUMANIZER_ONLY_RE.search(raw):
-            return {
-                "should_trigger": False, "selected_skill": "humanizer-zh", "mode": None,
-                "reason": "polish-only request without plot/structure/ending changes hands off to humanizer-zh",
-                "task": None, "suggested_permissions": [], "authorization_status": "NOT_GRANTED_ADVISORY_ONLY",
-            }
         if MULTI_LINE_CANON_RE.search(raw):
             return {
                 "should_trigger": False, "selected_skill": "novel-control-station", "mode": None,
-                "reason": "complex multi-line Canon governance hands off to novel-control-station",
+                "pipeline_stages": [], "reason": "complex multi-line Canon governance hands off to novel-control-station",
                 "task": None, "suggested_permissions": [], "authorization_status": "NOT_GRANTED_ADVISORY_ONLY",
             }
         if CHINESE_NOVELIST_RE.search(raw) and not wants_tomato:
             return {
                 "should_trigger": False, "selected_skill": "chinese-novelist", "mode": None,
-                "reason": "general Chinese novel creation from scratch hands off to chinese-novelist",
+                "pipeline_stages": [], "reason": "general Chinese novel creation from scratch hands off to chinese-novelist",
                 "task": None, "suggested_permissions": [], "authorization_status": "NOT_GRANTED_ADVISORY_ONLY",
             }
 
@@ -174,7 +223,7 @@ def parse_request(text: str) -> dict[str, Any]:
         if GENERIC_MENTION_ONLY_RE.match(raw):
             return {
                 "should_trigger": False, "selected_skill": "none", "mode": None,
-                "reason": "vague generic mention outside narrowed trigger scope",
+                "pipeline_stages": [], "reason": "vague generic mention outside narrowed trigger scope",
                 "task": None, "suggested_permissions": [], "authorization_status": "NOT_GRANTED_ADVISORY_ONLY",
             }
         if not re.search(r"chapterflow|门禁|因果图|实体注册|obsidian|webnovel", raw, re.IGNORECASE):
@@ -183,17 +232,26 @@ def parse_request(text: str) -> dict[str, Any]:
                 return {
                     "should_trigger": False,
                     "selected_skill": "chinese-novelist" if is_novel_write else "none",
-                    "mode": None,
+                    "mode": None, "pipeline_stages": [],
                     "reason": "no explicit Tomato/ChapterFlow/gate/Obsidian-hook signal",
                     "task": None, "suggested_permissions": [], "authorization_status": "NOT_GRANTED_ADVISORY_ONLY",
                 }
             return {
                 "should_trigger": False, "selected_skill": "none", "mode": None,
-                "reason": "outside narrowed ChapterFlow trigger scope",
+                "pipeline_stages": [], "reason": "outside narrowed ChapterFlow trigger scope",
                 "task": None, "suggested_permissions": [], "authorization_status": "NOT_GRANTED_ADVISORY_ONLY",
             }
 
-    # Compound multi-stage precedence: explicit review-first wins over subsequent direction suggestion when '先审...再给...'!
+    # Build ordered compound multi-stage pipeline across clauses!
+    pipeline_stages: list[str] = []
+    for cl in cleaned_clauses:
+        for cand_mode, _, pat in MODE_PATTERNS:
+            if negate_write_body and cand_mode == "write":
+                continue
+            if pat.search(cl) and cand_mode not in pipeline_stages:
+                pipeline_stages.append(cand_mode)
+                break
+
     if re.search(r"先审|只审", cleaned_for_mode):
         mode, deliverable = "review", "review"
     elif negate_write_body and has_conceive_cue:
@@ -211,6 +269,8 @@ def parse_request(text: str) -> dict[str, Any]:
             if not negate_write_body and re.search(r"第\s*\d+\s*章", cleaned_for_mode):
                 mode = "write"
                 deliverable = "chapter"
+    if not pipeline_stages:
+        pipeline_stages = [mode]
 
     ch_range: list[int] | None = None
     rm = CHAPTER_RANGE_EXTRACT_RE.search(raw)
@@ -240,13 +300,14 @@ def parse_request(text: str) -> dict[str, Any]:
     else:
         source = "none"
 
-    default_scopes = set(load_defaults()["permissions_default_allow"])
-    suggested = set(default_scopes)
-    if mode in {"plan", "conceive", "review", "craft"} or negate_write_body:
+    # Minimal default permissions (read-only + propose; draft:write suggested ONLY when actually writing!).
+    suggested = set(load_defaults()["permissions_default_allow"])
+    if (mode in {"write", "deslop"} or affirm_draft_override) and not negate_write_body:
+        suggested.add("draft:write")
+        write_authority = "draft"
+    else:
         suggested.discard("draft:write")
         write_authority = "none"
-    else:
-        write_authority = "draft"
 
     if wants_obsidian_read:
         suggested.add("context:obsidian:read")
@@ -258,11 +319,9 @@ def parse_request(text: str) -> dict[str, Any]:
         suggested.add("project:memory:write")
         write_authority = "project"
 
-    # Final hard guards against negated permissions!
+    # Hard final deny guards.
     if negate_obs_read:
         suggested.discard("context:obsidian:read")
-        if not wants_obsidian_write:
-            suggested.discard("obsidian:write")
     if negate_obs_write:
         suggested.discard("obsidian:write")
         if write_authority == "obsidian":
@@ -292,6 +351,8 @@ def parse_request(text: str) -> dict[str, Any]:
         "should_trigger": True,
         "selected_skill": "chapterflow",
         "mode": mode,
+        "pipeline_stages": pipeline_stages,
+        "double_negation_resolved": has_double_neg,
         "reason": "matched ChapterFlow trigger scope (advisory routing only; permissions NOT granted)",
         "task": task,
         "suggested_permissions": sorted(suggested),

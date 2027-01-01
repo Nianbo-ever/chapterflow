@@ -177,6 +177,8 @@ def cmd_context(args: Any) -> int:
     grants: list[str] = []
     if args.allow_obsidian_read:
         grants.append("context:obsidian:read")
+    if args.allow_draft_write:
+        grants.append("draft:write")
     if args.allow_canon_write:
         grants.append("project:memory:write")
     perms = PermissionSet.from_grants(grants)
@@ -203,8 +205,10 @@ def cmd_context(args: Any) -> int:
 
 
 def cmd_packet(args: Any) -> int:
-    perms = PermissionSet.from_grants([])
-    perms.require("draft:write", "building/writing writer packet requires draft:write")
+    grants = ["draft:write"] if (args.allow_draft_write or not args.out_dir) else []
+    perms = PermissionSet.from_grants(grants)
+    if args.out_dir:
+        perms.require("draft:write", "writing writer packet to disk requires --allow-draft-write (draft:write)")
     spec = json.loads(read_text_strict(Path(args.spec_file)))
     if not isinstance(spec, dict):
         raise ValueError("writer packet spec must be a JSON object")
@@ -252,7 +256,7 @@ def cmd_packet(args: Any) -> int:
 
 
 def cmd_propose_memory(args: Any) -> int:
-    perms = PermissionSet.from_grants([])
+    perms = PermissionSet.from_grants(["draft:write"] if args.allow_draft_write else [])
     perms.require("project:memory:propose", "proposing state delta requires project:memory:propose")
     data = json.loads(read_text_strict(Path(args.delta_file)))
     schema = json.loads(read_text_strict(SCHEMAS_DIR / "state-delta.schema.json"))
@@ -280,8 +284,10 @@ def cmd_propose_memory(args: Any) -> int:
 
 def cmd_state(args: Any) -> int:
     grants: list[str] = []
+    if args.allow_draft_write:
+        grants.append("draft:write")
     if args.allow_promote:
-        grants.extend(["chapter:promote", "project:memory:write"])
+        grants.extend(["chapter:promote", "project:memory:write", "draft:write"])
     perms = PermissionSet.from_grants(grants)
     if args.project_dir and args.chapter is not None:
         root = Path(args.project_dir).resolve()
@@ -292,14 +298,18 @@ def cmd_state(args: Any) -> int:
         if not args.target:
             raise ValueError("target state required")
         dpath = ensure_within_base(Path(args.draft), root, reject_symlinks=True) if args.draft else None
+        ppath = ensure_within_base(Path(args.packet), root, reject_symlinks=True) if args.packet else None
+        epath = ensure_within_base(Path(args.evidence), root, reject_symlinks=True) if args.evidence else None
         rec = save_chapter_state(
             root,
             chapter_number=args.chapter,
             new_status=args.target,
             packet_hash=args.packet_hash,
+            packet_path=ppath,
             draft_path=dpath,
             approver=args.approver,
             review_evidence=args.review_evidence,
+            evidence_path=epath,
             note=args.note or "",
             permissions=perms,
             dry_run=args.dry_run,
@@ -338,12 +348,12 @@ def cmd_init_project(args: Any) -> int:
 
 
 def cmd_promote(args: Any) -> int:
-    extra = [args.project_dir, args.draft_file] + (["--chapter", str(args.chapter)] if args.chapter is not None else []) + (["--report", args.report] if args.report else []) + (["--packet-hash", args.packet_hash] if args.packet_hash else []) + (["--allow-promote"] if args.allow_promote else []) + (["--dry-run"] if args.dry_run else []) + (["--force"] if args.force else []) + (["--json"] if args.json else [])
+    extra = [args.project_dir, args.draft_file] + (["--chapter", str(args.chapter)] if args.chapter is not None else []) + (["--report", args.report] if args.report else []) + (["--packet", args.packet] if args.packet else []) + (["--packet-hash", args.packet_hash] if args.packet_hash else []) + (["--evidence", args.evidence] if args.evidence else []) + (["--allow-promote"] if args.allow_promote else []) + (["--dry-run"] if args.dry_run else []) + (["--force"] if args.force else []) + (["--json"] if args.json else [])
     return _delegate_json_safe("promote_chapter.py", extra, as_json=args.json)
 
 
 def cmd_sync_obsidian(args: Any) -> int:
-    extra = [args.project_dir, args.chapter_file] + (["--report", args.report] if args.report else []) + (["--book", args.book] if args.book else []) + (["--obsidian-vault", args.obsidian_vault] if args.obsidian_vault else []) + (["--allow-obsidian-write"] if args.allow_obsidian_write else []) + (["--allow-unconfirmed-proposal"] if args.allow_unconfirmed_proposal else []) + (["--dry-run"] if args.dry_run else []) + (["--json"] if args.json else [])
+    extra = [args.project_dir, args.chapter_file] + (["--report", args.report] if args.report else []) + (["--packet", args.packet] if args.packet else []) + (["--evidence", args.evidence] if args.evidence else []) + (["--book", args.book] if args.book else []) + (["--obsidian-vault", args.obsidian_vault] if args.obsidian_vault else []) + (["--allow-obsidian-write"] if args.allow_obsidian_write else []) + (["--allow-unconfirmed-proposal"] if args.allow_unconfirmed_proposal else []) + (["--dry-run"] if args.dry_run else []) + (["--json"] if args.json else [])
     return _delegate_json_safe("sync_obsidian.py", extra, as_json=args.json)
 
 
@@ -493,6 +503,7 @@ def build_parser() -> JsonFriendlyParser:
     sp.add_argument("--obsidian-vault", default=None)
     sp.add_argument("--obsidian-query", default="")
     sp.add_argument("--allow-obsidian-read", action="store_true")
+    sp.add_argument("--allow-draft-write", action="store_true")
     sp.add_argument("--allow-canon-write", action="store_true")
     sp.add_argument("--force", action="store_true")
     sp.add_argument("--out", default=None)
@@ -504,6 +515,7 @@ def build_parser() -> JsonFriendlyParser:
     sp.add_argument("spec_file")
     sp.add_argument("--project-dir", default=None)
     sp.add_argument("--out-dir", default=None)
+    sp.add_argument("--allow-draft-write", action="store_true")
     sp.add_argument("--force", action="store_true")
     sp.add_argument("--dry-run", action="store_true")
     sp.add_argument("--json", action="store_true")
@@ -513,6 +525,7 @@ def build_parser() -> JsonFriendlyParser:
     sp.add_argument("delta_file")
     sp.add_argument("--project-dir", default=None)
     sp.add_argument("--out", default=None)
+    sp.add_argument("--allow-draft-write", action="store_true")
     sp.add_argument("--force", action="store_true")
     sp.add_argument("--dry-run", action="store_true")
     sp.add_argument("--json", action="store_true")
@@ -524,10 +537,13 @@ def build_parser() -> JsonFriendlyParser:
     sp.add_argument("--project-dir", default=None)
     sp.add_argument("--chapter", type=int, default=None)
     sp.add_argument("--draft", default=None)
+    sp.add_argument("--packet", default=None)
     sp.add_argument("--packet-hash", default=None)
+    sp.add_argument("--evidence", default=None)
     sp.add_argument("--approver", default=None)
     sp.add_argument("--review-evidence", default=None)
     sp.add_argument("--note", default="")
+    sp.add_argument("--allow-draft-write", action="store_true")
     sp.add_argument("--allow-promote", action="store_true")
     sp.add_argument("--show", action="store_true")
     sp.add_argument("--dry-run", action="store_true")
@@ -567,7 +583,9 @@ def build_parser() -> JsonFriendlyParser:
     sp.add_argument("draft_file")
     sp.add_argument("--chapter", type=int, default=None)
     sp.add_argument("--report", default=None)
+    sp.add_argument("--packet", default=None)
     sp.add_argument("--packet-hash", default=None)
+    sp.add_argument("--evidence", default=None)
     sp.add_argument("--allow-promote", action="store_true")
     sp.add_argument("--dry-run", action="store_true")
     sp.add_argument("--force", action="store_true")
@@ -578,6 +596,8 @@ def build_parser() -> JsonFriendlyParser:
     sp.add_argument("project_dir")
     sp.add_argument("chapter_file")
     sp.add_argument("--report", default=None)
+    sp.add_argument("--packet", default=None)
+    sp.add_argument("--evidence", default=None)
     sp.add_argument("--book", default=None)
     sp.add_argument("--obsidian-vault", default=None)
     sp.add_argument("--allow-obsidian-write", action="store_true")

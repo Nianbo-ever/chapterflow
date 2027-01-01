@@ -3,7 +3,7 @@ name: chapterflow
 description: 专用于番茄小说商业连载节奏、明确点名 ChapterFlow、番茄题材包、章节质量门禁（因果/实体/比喻/语言完整性）或授权接入 Obsidian 钩子库的创作与校验 Skill。普通中文小说从零创作优先使用 chinese-novelist；复杂多线 Canon 总控优先使用 novel-control-station；只润色且不改剧情、结构与章末时优先使用 humanizer-zh。不会因泛泛提到小说、续写、润色、玩梗或作者风格而自动触发。
 ---
 
-# ChapterFlow v0.2.2
+# ChapterFlow v0.2.3
 
 四层架构：**Router**（触发/分权）→ **Orchestrator**（状态机/停点/事务/恢复）→ **Knowledge Packs**（`packs/`）→ **Tools**（`scripts/chapterflow.py` 与 `scripts/lib/`）。
 
@@ -33,7 +33,7 @@ python <SKILL_DIR>/scripts/chapterflow.py check <draft.md> --registry <entity_re
 退出码：`0` 成功 / `1` 检查未通过 / `2` 参数错误 / `3` 读写失败 / `4` 权限不足 / `5` 部分完成 / `10` 内部错误。
 
 ## 4. 硬边界（不可绕过）
-1. **默认分权**：`context:obsidian:read`、`obsidian:write`、`project:memory:write`、`chapter:promote`、`external:publish` **默认全部关闭**；`external:publish` 永不自动允许。
+1. **最小默认分权**：`draft:write`、`context:obsidian:read`、`obsidian:write`、`project:memory:write`、`chapter:promote`、`external:publish` **默认全部关闭**（显式 `deny` 优先于 `grant`）；`external:publish` 永不自动允许。
 2. **草稿隔离**：草稿绝不自动进入 Canon；记忆先产出 `state-delta` 提案，经作者确认后才写入。
 3. **写前治理**：正文只能使用已登记实体或本章批准的新增实体；先建因果图再写正文；初稿允许 `+15%` 缓冲保完整。
 4. **真/软隔离诚实标注**：宿主支持隔离子 Agent 时，执笔仅收 `writer-packet` + `modes/write.md`；否则标记为软隔离。

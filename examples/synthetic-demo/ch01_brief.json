@@ -1,5 +1,5 @@
 {
-  "schema_version": "2.0.0",
+  "schema_version": "2.2.0",
   "chapter_number": 1,
   "chapter_function": "线索",
   "emotional_debt": "夜班背锅风险与不信任感",
@@ -43,5 +43,6 @@
     "payoff_difficulty": "low",
     "freshness": "物理痕迹反差",
     "next_chapter_payoff_300": "核查值班台手套与湿渍来源"
-  }
+  },
+  "causal_graph_sha256": "8d8b6ce2fc9bf4bc068d0231d7f3b54ce41ac6ceaedcf70a2598992b1caf6f54"
 }

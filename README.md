@@ -1,4 +1,4 @@
-# ChapterFlow v0.2.2
+# ChapterFlow v0.2.3
 
 **这是什么**：面向**番茄小说商业连载**的本地 Agent Skill，提供四层架构（Router → Orchestrator → Knowledge Packs → Tools）与可验证门禁（因果图逻辑、实体命名治理、语言完整性、比喻预算、纯净度与文风指纹、字数缓冲）。
 
@@ -27,7 +27,7 @@ python tests/unit/test_safety.py -v
 - 缓存仅写入系统本地缓存目录（如 `%LOCALAPPDATA%/ChapterFlow/cache`），**不写回 Skill 目录**；
 - Obsidian 读写、`chapters/` 转正与 `memory/` 正式写入**默认全部关闭**，需显式授权 scope；`external:publish` 永不自动允许。
 
-- **当前成熟度与限制**：`v0.2.2`（输入校验、审批闭环、Holdout 泛化集与盲评管线完成，待作者审查与人工盲评）。确定性门禁与 9 套自动化测试已通过；**小说主观可读性与四类错误率是否实际下降仍待人工盲评验证（`UNVERIFIED_PENDING_HUMAN_REVIEW`）**。
+- **当前成熟度与限制**：`v0.2.3`（规则冻结 160 篇长篇盲测基线、HMAC 签名审批、最小权限与盲评隔离管线完成，待作者审查）。`reconcile.py` 与 `entities.py` 在首次长篇盲测中暴露系统性高误报（见 `docs/audits/v023-frozen-holdout-report.json`，按冻结原则尚未调参）；**36 黄金任务真实双版本 LLM 正文与人工盲评尚未执行（`UNVERIFIED_PENDING_HUMAN_REVIEW`）**。
 
 ---
 
@@ -41,7 +41,7 @@ python tests/unit/test_safety.py -v
 - `scripts/`：统一 CLI `chapterflow.py`、`scripts/lib/` 模块及兼容旧入口脚本
 - `templates/`：Book Contract、人物卡、章节 Brief、五轨报告等模板
 - `examples/synthetic-demo/`：全合成端到端示例
-- `tests/`：安全与闭环（30）、四类缺陷（29）、埋雷对抗（3）、独立 Holdout（4 组 / 17 篇逐篇统计 + 6 路由）、路由评测（140 = 120 基础 + 20 对抗）、上下文/Packet（6）、36 双场景黄金任务四 Schema 与盲评管线、3×10 有状态管道模拟（3）、性能测试（4）
+- `tests/`：安全与绕过回归（37）、四类缺陷（29）、埋雷对抗（3）、旧版回归 `test_holdout.py`（4 组 / 17 篇）、**冻结长篇盲测 `holdout_v023/`（160 篇）**、路由评测（140）、上下文/Packet（6）、去同构 36 黄金任务四 Schema 与不可预测盲评管线、3×10 有状态管道模拟（3）、性能测试（4）
 
 ## 更多文档
 - [DATA.md](DATA.md) · [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [NOTICE.md](NOTICE.md)

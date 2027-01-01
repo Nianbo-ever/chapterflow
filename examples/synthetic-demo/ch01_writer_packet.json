@@ -1,5 +1,5 @@
 {
-  "schema_version": "2.1.0",
+  "schema_version": "2.2.0",
   "chapter_number": 1,
   "chapter_function": "线索",
   "platform": "tomato",
@@ -11,12 +11,12 @@
       "scene_id": "s1_check",
       "time": "22:00",
       "location": "七号水站",
-      "goal": "核对账单",
-      "obstacle": "值班员催签",
-      "choice": "先留纸质证据",
-      "cost": "扣1张水票",
-      "state_change": "水票5->4，获得底单复印件",
-      "end_hook": "复印机吐出的底单背面多了一枚湿手印。"
+      "goal": "核对夜班交接单与水压表",
+      "obstacle": "值班员催促签字并警告延误归档会扣 1 张水票",
+      "choice": "宁可先被记一次延迟归档扣 1 张水票，也要把纸质底单复印留证",
+      "cost": "被记延迟归档，手头水票从 5 张减为 4 张",
+      "state_change": "宋明远水票 5 -> 4；留存纸质底单复印件",
+      "end_hook": "复印机吐出的底单背面出现湿漉漉拇指印"
     }
   ],
   "causal_edges": [],
@@ -26,7 +26,7 @@
       "desire": "查清异常记录",
       "misjudgment": "起初以为表打滑",
       "does_not_know": [
-        "冒用者身份"
+        "谁偷配了备用工牌"
       ],
       "voice": "克制短句、重证据"
     },
@@ -35,7 +35,7 @@
       "desire": "准点归档",
       "misjudgment": "以为宋明远会妥协",
       "does_not_know": [
-        "底单未丢"
+        "纸质底单还压在柜底"
       ],
       "voice": "公事公办"
     }
@@ -68,7 +68,8 @@
     "forbidden_domains": [
       "abyss",
       "fire_weather"
-    ]
+    ],
+    "whitelist": []
   },
   "language_integrity_rules": [
     "段落可短但句子必须主谓宾完整",
@@ -89,6 +90,6 @@
     "draft:write"
   ],
   "isolation_note": "If host supports isolated subagents, pass ONLY this packet + modes/write.md. Otherwise treat as soft isolation.",
-  "rendered_markdown_chars": 959,
-  "packet_hash": "0fdf2f0b0e3dae59"
+  "rendered_markdown_chars": 962,
+  "packet_hash": "f736a054689afde6976148b9bbacc67daf229af405fd76f47833f3e103764c72"
 }

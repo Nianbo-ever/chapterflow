@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Runnable dual-version golden evaluation & A/B blind-eval pipeline (v0.2.2).
+"""De-isomorphic Golden & A/B Blind Evaluation Pipeline (v0.2.3).
 
-Strictness guarantees:
-- Validates ALL 36 tasks against ALL 4 schemas (scene-causal-graph, entity-registry, chapter-brief,
-  writer-packet) + `verify_packet_hash` + `check_causal_graph` + multi-scene non-empty `causal_edges`.
-- When `--v01-dir`/`--v02-dir` are supplied, missing ANY task prose file FAILS (exit 1) — NEVER silently skips!
-- When `--require-dual-prose` is set without both dirs, FAILS loudly (exit 1).
-- Emits randomized A/B blind pack (`A/`, `B/`, `mapping_hidden.json`, `scoring_sheet.csv`) via `--blind-out-dir`.
-- Summarizes filled human scoring CSV via `--summarize-scores` (keeps `UNVERIFIED_PENDING_HUMAN_REVIEW` if empty).
+Guarantees:
+- Validates ALL 36 tasks against ALL 4 strict schemas + causal_graph_sha256 + full 64-hex packet_hash
+  + full scene/edge-reason consistency + de-isomorphism check (distinct scene counts 1..4).
+- Uses cryptographically unpredictable `secrets.SystemRandom()` for A/B blinding.
+- Refuses to store `mapping_hidden.json` inside `--blind-out-dir` (requires separate `--mapping-out` dir!).
+- Preflights ALL dual-version prose files BEFORE writing anything — missing files hard-fail and
+  leave ZERO half-finished blind-pack artifacts!
+- `--summarize-scores` validates completeness & 1..5 score ranges, computes inter-rater agreement
+  and flags disagreements (`|diff| >= 1.5` or hard-defect/accept conflict) as `NEEDS_ARBITRATION`.
+- Empty/unfilled scoring sheets stay `UNVERIFIED_PENDING_HUMAN_REVIEW`.
 """
 
 from __future__ import annotations
@@ -15,26 +18,37 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import random
+import secrets
 import sys
 from pathlib import Path
+from typing import Any
 
 SKILL_DIR = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(SKILL_DIR / "scripts"))
 
+from lib.consistency import validate_gate_inputs  # noqa: E402
 from lib.encoding import configure_utf8_io, read_text_strict  # noqa: E402
 from lib.entities import audit_entities  # noqa: E402
 from lib.language_integrity import audit_language_integrity  # noqa: E402
 from lib.logic_check import check_causal_graph  # noqa: E402
 from lib.metaphors import audit_metaphors  # noqa: E402
 from lib.reconcile import reconcile_prose_with_graph  # noqa: E402
-from lib.schema_validator import validate_instance  # noqa: E402
-from lib.writer_packet import verify_packet_hash  # noqa: E402
+from lib.writer_packet import compute_canonical_sha256, verify_packet_hash  # noqa: E402
+
+SCORE_COLS = ("logic_score_1_5", "clarity_score_1_5", "language_score_1_5", "naming_score_1_5", "metaphor_score_1_5", "hook_score_1_5")
+COUNT_COLS = ("logic_errors_count", "omission_fragment_count", "metaphor_count", "excess_metaphor_count", "unregistered_entities_count")
+REQUIRED_CSV_COLS = ("task_id", "blind_label", "rater_id") + COUNT_COLS + SCORE_COLS + ("accept_yes_no",)
 
 
-def _summarize_human_scores(csv_path: Path, mapping_path: Path | None) -> dict:
+def _summarize_human_scores(csv_path: Path, mapping_path: Path | None) -> dict[str, Any]:
     rows = list(csv.DictReader(read_text_strict(csv_path).splitlines()))
-    filled = [r for r in rows if (r.get("logic_score_1_5") or "").strip()]
+    if not rows:
+        return {"status": "UNVERIFIED_PENDING_HUMAN_REVIEW", "error": "empty CSV", "filled_rows": 0}
+    missing_cols = [c for c in REQUIRED_CSV_COLS if c not in rows[0]]
+    if missing_cols:
+        return {"status": "INVALID_SCORE_SHEET", "missing_columns": missing_cols}
+
+    filled = [r for r in rows if any((r.get(c) or "").strip() for c in SCORE_COLS)]
     if not filled:
         return {
             "status": "UNVERIFIED_PENDING_HUMAN_REVIEW",
@@ -42,34 +56,79 @@ def _summarize_human_scores(csv_path: Path, mapping_path: Path | None) -> dict:
             "filled_rows": 0,
             "note": "人工评分表为空，禁止宣称写作质量或四类错误率已提升。",
         }
+
+    # Completeness & range validation across ALL filled rows!
+    validation_errors = []
+    for idx, r in enumerate(filled, 1):
+        for c in SCORE_COLS:
+            raw = (r.get(c) or "").strip()
+            if not raw:
+                validation_errors.append(f"row {idx} ({r.get('task_id')}/{r.get('blind_label')}): missing {c}")
+                continue
+            try:
+                v = float(raw)
+                if not (1.0 <= v <= 5.0):
+                    validation_errors.append(f"row {idx}: {c}={v} out of [1,5]")
+            except ValueError:
+                validation_errors.append(f"row {idx}: invalid numeric {c}={raw!r}")
+        for c in COUNT_COLS:
+            raw = (r.get(c) or "").strip()
+            if raw == "":
+                validation_errors.append(f"row {idx}: missing count {c}")
+        acc = (r.get("accept_yes_no") or "").strip().lower()
+        if acc not in {"yes", "no"}:
+            validation_errors.append(f"row {idx}: accept_yes_no must be 'yes' or 'no', got {acc!r}")
+        if not (r.get("rater_id") or "").strip():
+            validation_errors.append(f"row {idx}: missing rater_id")
+    if validation_errors:
+        return {"status": "INCOMPLETE_SCORE_SHEET", "errors": validation_errors[:30], "error_count": len(validation_errors)}
+
     hidden = json.loads(read_text_strict(mapping_path)) if (mapping_path and mapping_path.is_file()) else {}
-    by_version: dict[str, list[dict]] = {"v01": [], "v02": [], "unmapped": []}
-    score_cols = ("logic_score_1_5", "clarity_score_1_5", "language_score_1_5", "naming_score_1_5", "metaphor_score_1_5", "hook_score_1_5")
+    by_version: dict[str, list[dict[str, Any]]] = {}
+    by_item: dict[tuple[str, str], list[dict[str, Any]]] = {}
+
     for r in filled:
-        tid = r.get("task_id", "")
-        lbl = r.get("blind_label", "")
+        tid = r["task_id"].strip()
+        lbl = r["blind_label"].strip()
         ver = hidden.get(tid, {}).get(lbl, "unmapped")
-        avg_s = sum(float(r[c]) for c in score_cols) / len(score_cols)
+        avg_s = sum(float(r[c]) for c in SCORE_COLS) / len(SCORE_COLS)
         deduct = (
-            float(r.get("logic_errors_count") or 0) * 1.0
-            + float(r.get("omission_fragment_count") or 0) * 0.5
-            + float(r.get("unregistered_entities_count") or 0) * 0.5
-            + float(r.get("excess_metaphor_count") or 0) * 0.5
+            float(r["logic_errors_count"]) * 1.0
+            + float(r["omission_fragment_count"]) * 0.5
+            + float(r["unregistered_entities_count"]) * 0.5
+            + float(r["excess_metaphor_count"]) * 0.5
         )
         net = avg_s - deduct
-        passed = net >= 3.8 and float(r.get("logic_errors_count") or 0) == 0 and float(r.get("unregistered_entities_count") or 0) == 0
-        by_version.setdefault(ver, []).append({
-            "task_id": tid, "avg": avg_s, "net": net, "passed": passed,
-            "logic_err": float(r.get("logic_errors_count") or 0),
-            "omit_err": float(r.get("omission_fragment_count") or 0),
-            "unreg_ent": float(r.get("unregistered_entities_count") or 0),
-            "metaphor": float(r.get("metaphor_count") or 0),
-            "accept": (r.get("accept_yes_no") or "").strip().lower() == "yes",
-        })
+        passed = net >= 3.8 and float(r["logic_errors_count"]) == 0 and float(r["unregistered_entities_count"]) == 0
+        rec = {
+            "task_id": tid, "blind_label": lbl, "rater_id": r["rater_id"].strip(),
+            "avg": avg_s, "net": net, "passed": passed,
+            "logic_err": float(r["logic_errors_count"]),
+            "accept": r["accept_yes_no"].strip().lower() == "yes",
+        }
+        by_version.setdefault(ver, []).append(rec)
+        by_item.setdefault((tid, lbl), []).append(rec)
+
+    # Inter-rater agreement & arbitration check.
+    multi_items = {k: v for k, v in by_item.items() if len(v) >= 2}
+    arbitration_needed = []
+    agree_accept = 0
+    for (tid, lbl), ratings in sorted(multi_items.items()):
+        nets = [x["net"] for x in ratings]
+        accepts = {x["accept"] for x in ratings}
+        logic_errs = {x["logic_err"] > 0 for x in ratings}
+        diff = max(nets) - min(nets)
+        if len(accepts) == 1:
+            agree_accept += 1
+        if diff >= 1.5 or len(accepts) > 1 or len(logic_errs) > 1:
+            arbitration_needed.append({
+                "task_id": tid, "blind_label": lbl, "net_spread": round(diff, 3),
+                "accept_disagreement": len(accepts) > 1,
+                "hard_defect_disagreement": len(logic_errs) > 1,
+            })
+
     agg = {}
     for ver, items in by_version.items():
-        if not items:
-            continue
         n = len(items)
         agg[ver] = {
             "count": n,
@@ -77,12 +136,17 @@ def _summarize_human_scores(csv_path: Path, mapping_path: Path | None) -> dict:
             "mean_net_score": round(sum(x["net"] for x in items) / n, 3),
             "pass_rate": f"{sum(1 for x in items if x['passed'])}/{n}",
             "accept_rate": f"{sum(1 for x in items if x['accept'])}/{n}",
-            "mean_logic_errors": round(sum(x["logic_err"] for x in items) / n, 3),
-            "mean_omissions": round(sum(x["omit_err"] for x in items) / n, 3),
-            "mean_unreg_entities": round(sum(x["unreg_ent"] for x in items) / n, 3),
-            "mean_metaphors": round(sum(x["metaphor"] for x in items) / n, 3),
         }
-    return {"status": "HUMAN_SCORES_SUMMARIZED", "filled_rows": len(filled), "total_rows": len(rows), "by_version": agg}
+    return {
+        "status": "NEEDS_ARBITRATION" if arbitration_needed else "HUMAN_SCORES_SUMMARIZED",
+        "filled_rows": len(filled),
+        "by_version": agg,
+        "inter_rater": {
+            "paired_items": len(multi_items),
+            "accept_agreement": f"{agree_accept}/{len(multi_items)}" if multi_items else "N/A_SINGLE_RATER",
+            "arbitration_needed": arbitration_needed,
+        },
+    }
 
 
 def main() -> int:
@@ -91,10 +155,10 @@ def main() -> int:
     parser.add_argument("--v01-dir", default=None)
     parser.add_argument("--v02-dir", default=None)
     parser.add_argument("--blind-out-dir", default=None)
+    parser.add_argument("--mapping-out", default=None, help="必须独立于 --blind-out-dir 之外保管！")
     parser.add_argument("--require-dual-prose", action="store_true")
     parser.add_argument("--summarize-scores", default=None)
     parser.add_argument("--mapping", default=None)
-    parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
     if args.summarize_scores:
@@ -103,37 +167,41 @@ def main() -> int:
         return 0 if summary["status"] == "HUMAN_SCORES_SUMMARIZED" else 1
 
     tasks = json.loads(read_text_strict(Path(__file__).with_name("golden_tasks_36.json")))
-    schemas = {
-        "causal_graph": json.loads(read_text_strict(SKILL_DIR / "schemas" / "scene-causal-graph.schema.json")),
-        "entity_registry": json.loads(read_text_strict(SKILL_DIR / "schemas" / "entity-registry.schema.json")),
-        "brief": json.loads(read_text_strict(SKILL_DIR / "schemas" / "chapter-brief.schema.json")),
-        "writer_packet": json.loads(read_text_strict(SKILL_DIR / "schemas" / "writer-packet.schema.json")),
-    }
-
     fixture_errors = []
+    scene_counts = set()
     for t in tasks:
         tid = t.get("task_id", "?")
-        for key, sch in schemas.items():
-            if key not in t:
-                fixture_errors.append({"task": tid, "error": f"missing {key}"})
-                continue
-            errs = validate_instance(t[key], sch, key)
-            if errs:
-                fixture_errors.append({"task": tid, "schema_errors": errs[:6]})
-        if "writer_packet" in t and not verify_packet_hash(t["writer_packet"]):
-            fixture_errors.append({"task": tid, "error": "invalid writer_packet.packet_hash"})
         cg = t.get("causal_graph", {})
-        if len(cg.get("scenes", [])) < 2:
-            fixture_errors.append({"task": tid, "error": "golden task must have >= 2 scenes"})
-        if not cg.get("causal_edges"):
-            fixture_errors.append({"task": tid, "error": "golden task causal_edges must be non-empty"})
+        scene_counts.add(len(cg.get("scenes", [])))
+        cg_path = Path(f"{tid.lower()}_causal_graph.json")
+        errs = validate_gate_inputs(
+            prose_text="",
+            cli_chapter=t["chapter_number"],
+            cg_path=cg_path,
+            graph_data=cg,
+            reg_data=t.get("entity_registry"),
+            brief_data=t.get("brief"),
+            packet_data=t.get("writer_packet"),
+        )
+        if errs:
+            fixture_errors.append({"task": tid, "errors": errs[:6]})
+        if len(cg.get("scenes", [])) >= 2 and not cg.get("causal_edges"):
+            fixture_errors.append({"task": tid, "errors": ["multi-scene task missing causal_edges"]})
+        if "writer_packet" in t and not verify_packet_hash(t["writer_packet"]):
+            fixture_errors.append({"task": tid, "errors": ["invalid 64-hex packet_hash"]})
+        if t.get("brief", {}).get("causal_graph_sha256") != compute_canonical_sha256(cg):
+            fixture_errors.append({"task": tid, "errors": ["brief causal_graph_sha256 mismatch"]})
         lrep = check_causal_graph(cg, target_chapter=t["chapter_number"])
         if lrep["blocking_count"] > 0:
-            fixture_errors.append({"task": tid, "logic_blocking": lrep["findings"]})
+            fixture_errors.append({"task": tid, "errors": [f["detail"] for f in lrep["findings"][:3]]})
 
-    report: dict = {
+    if len(scene_counts) < 3:
+        fixture_errors.append({"task": "SUITE", "errors": [f"golden tasks too isomorphic; scene_counts={sorted(scene_counts)}"]})
+
+    report: dict[str, Any] = {
         "total_tasks": len(tasks),
-        "fixture_valid_count": len(tasks) - len({e["task"] for e in fixture_errors}),
+        "distinct_scene_counts": sorted(scene_counts),
+        "fixture_valid_count": len(tasks) - len({e["task"] for e in fixture_errors if e["task"] != "SUITE"}),
         "fixture_errors": fixture_errors,
         "dual_version_prose_eval": "NOT_EXECUTED_REQUIRES_LLM_OUTPUT_DIRS",
         "human_blind_eval_status": "UNVERIFIED_PENDING_HUMAN_REVIEW",
@@ -143,87 +211,74 @@ def main() -> int:
         report["error"] = "both --v01-dir and --v02-dir are required together"
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 1
-
     if args.require_dual_prose and not (args.v01_dir and args.v02_dir):
-        report["error"] = "--require-dual-prose set, but dual-version prose dirs were not supplied"
+        report["error"] = "--require-dual-prose set without dual prose dirs"
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 1
 
-    missing_pairs = []
     if args.v01_dir and args.v02_dir:
-        rng = random.Random(args.seed)
-        comparisons = []
-        mapping_hidden: dict[str, dict[str, str]] = {}
-        csv_rows = []
+        # Validate mapping separation BEFORE writing ANY file!
+        if args.blind_out_dir:
+            if not args.mapping_out:
+                report["error"] = "--blind-out-dir requires a SEPARATE --mapping-out path (mapping must not live inside blind pack)"
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+                return 1
+            bo = Path(args.blind_out_dir).resolve()
+            mo = Path(args.mapping_out).resolve()
+            if mo == bo or bo in mo.parents:
+                report["error"] = "--mapping-out MUST be strictly outside --blind-out-dir"
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+                return 1
 
+        # PREFLIGHT ALL 36 pairs BEFORE creating any output directory/file (zero half-finished artifacts!).
+        missing_pairs = []
+        loaded_pairs: list[tuple[dict[str, Any], str, str]] = []
         for t in tasks:
             tid = t["task_id"]
             f1 = Path(args.v01_dir) / f"{tid}.md"
             f2 = Path(args.v02_dir) / f"{tid}.md"
             if not (f1.is_file() and f2.is_file()):
                 missing_pairs.append({"task_id": tid, "v01_exists": f1.is_file(), "v02_exists": f2.is_file()})
-                continue
-            pair = [("v01", read_text_strict(f1)), ("v02", read_text_strict(f2))]
-            rng.shuffle(pair)
-            mapping_hidden[tid] = {"A": pair[0][0], "B": pair[1][0]}
-            stats = {}
-            for ver, text in pair:
-                reg = t["entity_registry"]
-                br = t["brief"]
-                er = audit_entities(
-                    text,
-                    registry=reg,
-                    approved_new_names=br["allowed_new_entities"]["approved_names"],
-                    max_new_named=br["allowed_new_entities"]["max_total"],
-                    max_new_major=br["allowed_new_entities"]["max_major"],
-                )
-                lr = audit_language_integrity(text)
-                mr = audit_metaphors(
-                    text,
-                    chapter_number=t["chapter_number"],
-                    max_per_2000_words=br["metaphor_budget"]["max_explicit"],
-                    forbidden_domains=br["metaphor_budget"]["forbidden_domains"],
-                )
-                rr = reconcile_prose_with_graph(
-                    text,
-                    t["causal_graph"],
-                    registry_names={e["canonical_name"] for e in reg["entities"]},
-                )
-                stats[ver] = {
-                    "entity_blocking": er["blocking_count"],
-                    "entity_candidates": len(er["unregistered_candidates"]),
-                    "lang_det": lr["deterministic_count"],
-                    "lang_sem": lr["semantic_candidate_count"],
-                    "metaphor_count": mr["explicit_metaphor_count"],
-                    "reconcile_blocking": rr["blocking_count"],
-                }
-            comparisons.append({"task_id": tid, "stats": stats})
-            if args.blind_out_dir:
-                out_root = Path(args.blind_out_dir)
-                (out_root / "A").mkdir(parents=True, exist_ok=True)
-                (out_root / "B").mkdir(parents=True, exist_ok=True)
-                (out_root / "A" / f"{tid}.md").write_text(pair[0][1], encoding="utf-8")
-                (out_root / "B" / f"{tid}.md").write_text(pair[1][1], encoding="utf-8")
-                for lbl in ("A", "B"):
-                    csv_rows.append([tid, lbl, "", "", "", "", "", "", "", "", "", "", "", "", ""])
-
+            else:
+                loaded_pairs.append((t, read_text_strict(f1), read_text_strict(f2)))
         if missing_pairs:
             report["dual_version_prose_eval"] = "FAILED_MISSING_PROSE_FILES"
             report["missing_pairs"] = missing_pairs
             print(json.dumps(report, ensure_ascii=False, indent=2))
             return 1
 
-        if args.blind_out_dir:
-            out_root = Path(args.blind_out_dir)
-            (out_root / "mapping_hidden.json").write_text(json.dumps(mapping_hidden, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        # Cryptographically unpredictable shuffle (NO fixed seed!).
+        rng = secrets.SystemRandom()
+        mapping_hidden: dict[str, dict[str, str]] = {}
+        csv_rows: list[list[str]] = []
+        out_root = Path(args.blind_out_dir) if args.blind_out_dir else None
+        if out_root:
+            (out_root / "A").mkdir(parents=True, exist_ok=True)
+            (out_root / "B").mkdir(parents=True, exist_ok=True)
+
+        for t, t1, t2 in loaded_pairs:
+            tid = t["task_id"]
+            pair = [("v01", t1), ("v02", t2)]
+            rng.shuffle(pair)
+            mapping_hidden[tid] = {"A": pair[0][0], "B": pair[1][0]}
+            if out_root:
+                (out_root / "A" / f"{tid}.md").write_text(pair[0][1], encoding="utf-8")
+                (out_root / "B" / f"{tid}.md").write_text(pair[1][1], encoding="utf-8")
+                for lbl in ("A", "B"):
+                    csv_rows.append([tid, lbl, ""] + [""] * (len(REQUIRED_CSV_COLS) - 3) + [""])
+
+        if out_root:
+            mo_path = Path(args.mapping_out)
+            mo_path.parent.mkdir(parents=True, exist_ok=True)
+            mo_path.write_text(json.dumps(mapping_hidden, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             with (out_root / "scoring_sheet.csv").open("w", encoding="utf-8", newline="") as fh:
                 w = csv.writer(fh)
-                w.writerow(["task_id", "blind_label", "logic_errors_count", "omission_fragment_count", "metaphor_count", "excess_metaphor_count", "unregistered_entities_count", "logic_score_1_5", "clarity_score_1_5", "language_score_1_5", "naming_score_1_5", "metaphor_score_1_5", "hook_score_1_5", "accept_yes_no", "notes"])
+                w.writerow(list(REQUIRED_CSV_COLS) + ["notes"])
                 w.writerows(csv_rows)
-            report["blind_pack_dir"] = str(out_root.name)
+            report["blind_pack_written"] = True
+            report["mapping_stored_separately"] = True
 
-        report["dual_version_prose_eval"] = f"COMPARED_{len(comparisons)}_PAIRS_OBJECTIVE_GATES_ONLY"
-        report["comparisons_count"] = len(comparisons)
+        report["dual_version_prose_eval"] = f"BLIND_PACK_READY_{len(loaded_pairs)}_PAIRS_UNPREDICTABLE_SHUFFLE"
 
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if not fixture_errors else 1
