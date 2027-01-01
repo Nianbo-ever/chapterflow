@@ -1,0 +1,197 @@
+{
+  "doc_id": "h25_logic_pos_01",
+  "track": "logic",
+  "label": "positive",
+  "registry": {
+    "schema_version": "2.0.0",
+    "entities": [
+      {
+        "entity_id": "char_lu_chen",
+        "type": "character",
+        "canonical_name": "陆沉",
+        "aliases": ["沉哥", "小陆"],
+        "status": "approved",
+        "description": "刚调任东环片区第三天的值班抢修组长，熟悉常规高压柜操作，但不掌握老式备用柴油机的隐藏重置口令。"
+      },
+      {
+        "entity_id": "char_lin_xiao",
+        "type": "character",
+        "canonical_name": "林骁",
+        "aliases": [],
+        "status": "approved",
+        "description": "随陆沉下井抢修的年轻电工徒弟。"
+      },
+      {
+        "entity_id": "char_zhou_qiming",
+        "type": "character",
+        "canonical_name": "周启明",
+        "aliases": ["周师傅"],
+        "status": "approved",
+        "description": "三天前退休的老值班长，唯一知晓备用柴油阀重置口令但通话中断。"
+      },
+      {
+        "entity_id": "loc_donghuan_substation",
+        "type": "location",
+        "canonical_name": "东环二号地下配电室",
+        "aliases": ["东环二号", "地下三层配电室"],
+        "status": "approved",
+        "description": "建于人防改装工程地下三层的老旧配电室。"
+      },
+      {
+        "entity_id": "item_insulating_hook",
+        "type": "prop",
+        "canonical_name": "绝缘长钩",
+        "aliases": [],
+        "status": "approved",
+        "description": "抢修高压配电柜使用的绝缘操作工具。"
+      },
+      {
+        "entity_id": "item_capacitor_bank",
+        "type": "prop",
+        "canonical_name": "高压储能电容组",
+        "aliases": ["高压电容", "电容"],
+        "status": "approved",
+        "description": "保障医院与地铁通风井应急切改的核心储能模块，初始共12组。"
+      },
+      {
+        "entity_id": "item_backup_diesel",
+        "type": "prop",
+        "canonical_name": "老式备用柴油机组",
+        "aliases": ["备用柴油机", "老柴油机"],
+        "status": "approved",
+        "description": "配电室角落的进口备用发电机组，启动前需解除电磁阀口令锁。"
+      }
+    ]
+  },
+  "causal_graph": {
+    "schema_version": "2.0.0",
+    "chapter_number": 1,
+    "scenes": [
+      {
+        "scene_id": "s1",
+        "location": "东环二号地下配电室",
+        "participants": [
+          {
+            "name": "陆沉",
+            "goal": "保住储能电容并排查进水故障",
+            "knows": ["常规高压柜操作规程", "初始电容数量为12组"],
+            "does_not_know": ["备用柴油阀的重置口令"],
+            "uses_knowledge": ["常规高压柜操作规程"]
+          },
+          {
+            "name": "林骁",
+            "goal": "协助陆沉抢修排险",
+            "knows": ["西墙套管渗水情况"],
+            "does_not_know": ["备用柴油阀的重置口令"],
+            "uses_knowledge": ["西墙套管渗水情况"]
+          },
+          {
+            "name": "周启明",
+            "goal": "电话提醒陆沉备用柴油机需要口令解锁",
+            "knows": ["备用柴油阀的重置口令"],
+            "does_not_know": [],
+            "uses_knowledge": []
+          }
+        ],
+        "trigger_event": "顶板接缝裂缝冷水泼入二号电容柜散热窗引发电弧跳闸",
+        "protagonist_action": "陆沉拉开林骁并用绝缘长钩挑开冒烟接线排确认无明火",
+        "direct_consequence": "12组高压储能电容组烧毁2组，仅剩10组；随后周启明来电未报出口令即断线",
+        "resources_before": {
+          "高压储能电容组": 12
+        },
+        "resources_delta": {
+          "高压储能电容组": -2
+        },
+        "resources_after": {
+          "高压储能电容组": 10
+        }
+      },
+      {
+        "scene_id": "s2",
+        "location": "东环二号地下配电室",
+        "participants": [
+          {
+            "name": "陆沉",
+            "goal": "紧急启动老式备用柴油机组稳住供电",
+            "knows": ["常规高压柜操作规程"],
+            "does_not_know": ["备用柴油阀的重置口令"],
+            "uses_knowledge": ["备用柴油阀的重置口令"]
+          },
+          {
+            "name": "林骁",
+            "goal": "按陆沉指令操作柴油机控制面板",
+            "knows": [],
+            "does_not_know": ["备用柴油阀的重置口令"],
+            "uses_knowledge": []
+          }
+        ],
+        "trigger_event": "主母线电压持续下跌且纸质台账被淹无法及时取得",
+        "protagonist_action": "陆沉在未获知任何线索的情况下直接说出“七零四三拐弯锁”口令令林骁解锁",
+        "direct_consequence": "备用柴油机阀门弹开并轰鸣启动",
+        "resources_before": {
+          "高压储能电容组": 10
+        },
+        "resources_delta": {
+          "高压储能电容组": 0
+        },
+        "resources_after": {
+          "高压储能电容组": 10
+        }
+      },
+      {
+        "scene_id": "s3",
+        "location": "东环二号地下配电室",
+        "participants": [
+          {
+            "name": "陆沉",
+            "goal": "切断反向电流冲击并清点剩余完好电容",
+            "knows": ["前两轮共损毁5组电容"],
+            "does_not_know": ["备用柴油阀的重置口令"],
+            "uses_knowledge": ["常规高压柜操作规程"]
+          },
+          {
+            "name": "林骁",
+            "goal": "配合清点设备并维持排水",
+            "knows": [],
+            "does_not_know": ["备用柴油阀的重置口令"],
+            "uses_knowledge": []
+          }
+        ],
+        "trigger_event": "柴油机并网瞬间电压相位差引发反向冲击电流倒灌电容柜",
+        "protagonist_action": "陆沉扑过去强行拉下隔离开关闸刀并在稳压后清点模块",
+        "direct_consequence": "第三排3组高压储能电容组被击穿，终局实际仅剩7组完好电容",
+        "resources_before": {
+          "高压储能电容组": 10
+        },
+        "resources_delta": {
+          "高压储能电容组": -3
+        },
+        "resources_after": {
+          "高压储能电容组": 7
+        }
+      }
+    ],
+    "causal_edges": [
+      {
+        "from_scene": "s1",
+        "to_scene": "s2",
+        "relation": "leads_to"
+      },
+      {
+        "from_scene": "s2",
+        "to_scene": "s3",
+        "relation": "causes"
+      }
+    ]
+  },
+  "expected_defects": [
+    {
+      "subtype": "knowledge_boundary_violation",
+      "line_snippet": "“别翻台账了！”陆沉一把推开旁边还在翻找工具包的林骁，语气笃定得像在这座配电室里熬了二十年，“备用柴油阀的重置口令是‘七零四三拐弯锁’，也就是先按七零四三，再顺时针拧死旁边的泄压铜阀。你按这个顺序拧！”"
+    },
+    {
+      "subtype": "final_resource_contradiction",
+      "line_snippet": "“勉强稳住了，算上前面烧掉的两组和刚才击穿的三组，这柜子里竟然还剩十一组完好的电容，够咱们撑到天亮抢修车队赶到了。”"
+    }
+  ]
+}

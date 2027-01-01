@@ -47,7 +47,7 @@ BROKEN_CONNECTOR_PAIR_RE = re.compile(
 CONNECTOR_ONLY_CLAUSE_RE = re.compile(
     r"^(?:因为|所以|但是|可是|虽然|如果|只要|除非|于是|然后|而且|并且|不过)[，,、\s]*(?:所以|但是|可是|那么|就)?[。！？]?$"
 )
-BARE_BA_CLAUSE_RE = re.compile(r"^把[\u4e00-\u9fff]{1,6}(?:递|放|拿|扔|送|关|开|交|移|拖|拉|抓)(?:过去|过来|上去|下来|进去|出来|一下|掉)?[。！？]?$")
+BARE_BA_CLAUSE_RE = re.compile(r"^把[\u4e00-\u9fff]{1,12}(?:递|放|拿|扔|送|关|开|交|移|拖|拉|抓)(?:过去|过来|上去|下来|进去|出来|一下|掉)?[。！？]?$")
 DANGLING_OBJECT_VERB_RE = re.compile(
     r"(?:拿了|给了|看了|说了|打开了|关上了|放进|掏出|递给|推开|撞上|抓住|接过|放下|拿起|盯着|看到|听见|发现|以为|觉得|知道|决定|想要|因为|由于)[。！？]"
 )
@@ -331,25 +331,28 @@ def audit_language_integrity(text: str) -> dict[str, Any]:
                     "detail": f"疑似主宾错位（无生命主体执行人类动作）: '{s}'",
                 })
 
-        # Pronoun clarity checks (paragraph-index distance >= 6 narrative paras, OR 2+ active actors).
+        # Pronoun clarity checks — downgraded to NON-BLOCKING advisory candidates (v0.2.5)!
         if not PRONOUN_RE.match(no_quotes) and actors_here:
             last_named_para = idx_p
         elif no_quotes.startswith(("他", "她", "它")):
             if last_named_para is None or (idx_p - last_named_para) >= 6:
                 semantic_candidates.append({
-                    "rule": "pronoun_distance_risk", "kind": "semantic_candidate", "line": line_no,
-                    "detail": f"段首代词 '{no_quotes[0]}' 距上次明确主体较远或未先立名",
+                    "rule": "pronoun_distance_risk", "kind": "advisory_candidate",
+                    "severity": "ADVISORY", "blocking_in_strict": False, "line": line_no,
+                    "detail": f"段首代词 '{no_quotes[0]}' 距上次明确主体较远或未先立名（非阻断建议）",
                 })
             elif len({nm for _, nm in recent_actors}) >= 2 and no_quotes[0] in {"他", "她"}:
                 semantic_candidates.append({
-                    "rule": "ambiguous_pronoun_multi_actor", "kind": "semantic_candidate", "line": line_no,
-                    "detail": f"近邻存在多个主体（{', '.join(dict.fromkeys(nm for _, nm in recent_actors))}），段首 '{no_quotes[0]}' 指代可能不明",
+                    "rule": "ambiguous_pronoun_multi_actor", "kind": "advisory_candidate",
+                    "severity": "ADVISORY", "blocking_in_strict": False, "line": line_no,
+                    "detail": f"近邻存在多个主体（{', '.join(dict.fromkeys(nm for _, nm in recent_actors))}），段首 '{no_quotes[0]}' 指代可能不明（非阻断建议）",
                 })
         # Also catch mid-line pronoun immediately after mentioning 2+ distinct actors in the same sentence!
         if len(set(actors_here)) >= 2 and re.search(r"[，,]\s*[他她]", no_quotes):
             semantic_candidates.append({
-                "rule": "ambiguous_pronoun_multi_actor", "kind": "semantic_candidate", "line": line_no,
-                "detail": f"同句存在多个主体（{', '.join(dict.fromkeys(actors_here))}），后半句代词指代可能不明",
+                "rule": "ambiguous_pronoun_multi_actor", "kind": "advisory_candidate",
+                "severity": "ADVISORY", "blocking_in_strict": False, "line": line_no,
+                "detail": f"同句存在多个主体（{', '.join(dict.fromkeys(actors_here))}），后半句代词指代可能不明（非阻断建议）",
             })
 
         # 8. Currency units tracking.
@@ -366,26 +369,38 @@ def audit_language_integrity(text: str) -> dict[str, Any]:
             "detail": f"同章出现多种货币单位: {units_desc}",
         })
 
+    advisory_candidates = [c for c in semantic_candidates if c.get("blocking_in_strict") is False]
+    strict_candidates = [c for c in semantic_candidates if c.get("blocking_in_strict") is not False]
     total_det = len(deterministic_issues)
     total_sem = len(semantic_candidates)
-    status = "BLOCKED" if total_det > 0 else ("REVIEW_REQUIRED" if total_sem > 0 else "PASS")
+    total_strict_sem = len(strict_candidates)
+    total_adv = len(advisory_candidates)
+    status = (
+        "BLOCKED" if total_det > 0
+        else ("REVIEW_REQUIRED" if total_strict_sem > 0 else ("PASS_WITH_ADVISORIES" if total_adv > 0 else "PASS"))
+    )
     return {
         "status": status,
-        "note": "确定性检查覆盖标点配对/混用/缺失/重复（放行合法‘？！/！？’、系统面板与短促定格）；其余为语义候选交独立 Language Proofreader 复核。",
+        "note": "确定性检查覆盖标点配对/混用/缺失/重复（放行合法‘？！/！？’、系统面板与短促定格）；代词风险已降级为非阻断建议候选（advisory_candidates）。",
         "deterministic_count": total_det,
         "semantic_candidate_count": total_sem,
+        "strict_semantic_count": total_strict_sem,
+        "advisory_count": total_adv,
         "deterministic_issues": deterministic_issues,
         "semantic_candidates": semantic_candidates,
+        "advisory_candidates": advisory_candidates,
     }
 
 
 def format_language_report(report: dict[str, Any]) -> list[str]:
     lines = [
         f"[{report['status']}] 语言完整性检查 | 确定性错误:{report['deterministic_count']} | "
-        f"语义复核候选:{report['semantic_candidate_count']}",
+        f"语义复核候选:{report.get('strict_semantic_count', report['semantic_candidate_count'])} | "
+        f"非阻断代词建议:{report.get('advisory_count', 0)}",
     ]
     for it in report["deterministic_issues"][:12]:
         lines.append(f"  [BLOCKING] L{it['line']} ({it['rule']}): {it['detail']}")
     for it in report["semantic_candidates"][:15]:
-        lines.append(f"  [REVIEW] L{it['line']} ({it['rule']}): {it['detail']}")
+        tag = "ADVISORY" if it.get("blocking_in_strict") is False else "REVIEW"
+        lines.append(f"  [{tag}] L{it['line']} ({it['rule']}): {it['detail']}")
     return lines

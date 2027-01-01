@@ -1,0 +1,55 @@
+{
+  "doc_id": "h25_entity_neg_02",
+  "track": "entity",
+  "label": "neg",
+  "genre": "边疆悬疑",
+  "expected_defects": [],
+  "registry": {
+    "schema_version": "2.0.0",
+    "book_title": "高寒夜航线",
+    "entities": [
+      {
+        "entity_id": "char_001",
+        "type": "character",
+        "canonical_name": "苏景微",
+        "aliases": [],
+        "forbidden_variants": [],
+        "first_seen_chapter": 1,
+        "status": "approved",
+        "source": "author",
+        "naming_rationale": "",
+        "reader_explanation": "",
+        "related_entities": [],
+        "notes": ""
+      },
+      {
+        "entity_id": "char_002",
+        "type": "character",
+        "canonical_name": "秦安冷",
+        "aliases": [],
+        "forbidden_variants": [],
+        "first_seen_chapter": 1,
+        "status": "approved",
+        "source": "author",
+        "naming_rationale": "",
+        "reader_explanation": "",
+        "related_entities": [],
+        "notes": ""
+      },
+      {
+        "entity_id": "loc_001",
+        "type": "location",
+        "canonical_name": "北岭站",
+        "aliases": [],
+        "forbidden_variants": [],
+        "first_seen_chapter": 1,
+        "status": "approved",
+        "source": "author",
+        "naming_rationale": "",
+        "reader_explanation": "",
+        "related_entities": [],
+        "notes": ""
+      }
+    ]
+  }
+}

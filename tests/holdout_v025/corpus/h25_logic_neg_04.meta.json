@@ -1,0 +1,100 @@
+{
+  "doc_id": "h25_logic_neg_04",
+  "track": "logic",
+  "label": "neg",
+  "genre": "民国商战",
+  "expected_defects": [],
+  "registry": {
+    "schema_version": "2.0.0",
+    "book_title": "蓝印浮沉",
+    "entities": [
+      {
+        "entity_id": "char_001",
+        "type": "character",
+        "canonical_name": "顾青衫",
+        "aliases": ["顾师傅"],
+        "forbidden_variants": [],
+        "first_seen_chapter": 1,
+        "status": "approved",
+        "source": "author",
+        "naming_rationale": "",
+        "reader_explanation": "",
+        "related_entities": [],
+        "notes": "民国江南丝绸染坊掌缸大染师"
+      },
+      {
+        "entity_id": "char_002",
+        "type": "character",
+        "canonical_name": "程仲华",
+        "aliases": ["东家"],
+        "forbidden_variants": [],
+        "first_seen_chapter": 1,
+        "status": "approved",
+        "source": "author",
+        "naming_rationale": "",
+        "reader_explanation": "",
+        "related_entities": [],
+        "notes": "丝绸染坊东家"
+      }
+    ]
+  },
+  "causal_graph": {
+    "schema_version": "2.0.0",
+    "chapter_number": 1,
+    "scenes": [
+      {
+        "scene_id": "s1",
+        "time": "16:40",
+        "location": "民国江南丝绸染坊后院账房廊下",
+        "participants": [
+          {
+            "name": "顾青衫",
+            "goal": "盘点并包装好明日交付南洋客商的头批靛蓝绸匹",
+            "knows": ["近期阴雨使染缸发酵较慢因此延长稳缸时间", "案上共有二十匹整绸"],
+            "does_not_know": ["南洋买办明日验货时是否会借色差压价"],
+            "uses_knowledge": ["近期阴雨使染缸发酵较慢因此延长稳缸时间", "案上共有二十匹整绸"]
+          },
+          {
+            "name": "程仲华",
+            "goal": "在发运前把控成色风险并避免码头交货时被压价",
+            "knows": ["上月试样颜色略浅", "南洋买办向来挑剔"],
+            "does_not_know": ["顾青衫此次特意多稳了半个时辰的稳缸细节"],
+            "uses_knowledge": ["上月试样颜色略浅", "南洋买办向来挑剔"]
+          }
+        ],
+        "preconditions": [
+          "染坊后院樟木案上初始备齐待装船的二十匹靛蓝绸匹",
+          "次日清晨即将装船发往南洋客商"
+        ],
+        "trigger_event": "程仲华对着西斜日光检查绸角后，发现本批靛蓝泛青火色比上月试样略深一分，担忧买办验货挑剔压价",
+        "protagonist_action": "顾青衫当即从二十匹中挑选两匹代表成色的绸匹挂牌留样锁进暗柜，并在装船账册核减两匹",
+        "resistance": "若不留存实物样本直接整批发出，一旦买办以偏色为由压价两成将无法对质自证",
+        "key_choice": "顾青衫宁可减少两匹交付量也要留足代表性整匹样本备查",
+        "cost_paid": "头批可装船发运的现货减少两匹，并投入两匹整料作留底成本",
+        "direct_consequence": "二人复核樟木案现货与装船账册后一致确认，明日装船启运的靛蓝绸匹净存十八匹",
+        "state_changes": [
+          "两匹靛蓝绸匹被挂牌留样锁入账房暗柜",
+          "待装船靛蓝绸匹数量由20匹变为18匹"
+        ],
+        "reader_gains": [
+          "呈现民国传统染坊工艺细节与商贸风险防范意识",
+          "确认最终交付装船的靛蓝绸匹为十八匹"
+        ],
+        "open_questions": [
+          "明日清晨码头交割时南洋买办是否真的会在色差上发难"
+        ],
+        "resources_before": {
+          "靛蓝绸匹": 20
+        },
+        "resources_delta": {
+          "靛蓝绸匹": -2
+        },
+        "resources_after": {
+          "靛蓝绸匹": 18
+        },
+        "counterfactual_check": "若未提前抽检留样两匹，二十匹全部装船离岸后一旦遭遇客商以偏色压价，染坊将失去对证凭据。"
+      }
+    ],
+    "causal_edges": []
+  }
+}

@@ -77,6 +77,7 @@ def main() -> int:
     parser.add_argument("--obsidian-vault", default=None)
     parser.add_argument("--allow-obsidian-write", action="store_true")
     parser.add_argument("--allow-unconfirmed-proposal", action="store_true")
+    parser.add_argument("--unconfirmed-reason", default=None)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--json", action="store_true")
 
@@ -110,6 +111,19 @@ def main() -> int:
         validate_chapter_num(ch_num)
 
         if args.allow_unconfirmed_proposal:
+            # P1 host gate: unconfirmed sync requires explicit reason + host authorization token,
+            # and writes strictly to segregated `未确认提案/` quarantine notes (NEVER main asset notes!).
+            import os as _os
+            reason = (args.unconfirmed_reason or "").strip()
+            if not reason:
+                raise InvalidStateTransitionError(
+                    "unconfirmed proposal sync requires non-empty --unconfirmed-reason"
+                )
+            host_tok = _os.environ.get("CHAPTERFLOW_UNCONFIRMED_SYNC_TOKEN", "").strip()
+            if len(host_tok) < 8:
+                raise InvalidStateTransitionError(
+                    "unconfirmed proposal sync requires host gate token CHAPTERFLOW_UNCONFIRMED_SYNC_TOKEN (>=8 chars)"
+                )
             pkt_path = ensure_within_base(Path(args.packet), project_root, reject_symlinks=True) if args.packet else None
             ev_path = ensure_within_base(Path(args.evidence), project_root, reject_symlinks=True) if args.evidence else None
             try:
@@ -169,9 +183,15 @@ def main() -> int:
             if _meaningful(mem[key]):
                 mem_lines.append(f"- **{label}**：{mem[key]}")
 
-        # Prepare BOTH verified blocks and commit in ONE MultiFileTransaction!
-        p1 = prepare_auto_asset_upsert(vault_dir, "钩子与断章库.md", hooks_header, entry_key, hook_body, permissions=perms)
-        p2 = prepare_auto_asset_upsert(vault_dir, f"{book_title}/连载记忆与伏笔.md", mem_header, entry_key, "\n".join(mem_lines), permissions=perms)
+        # Quarantine unconfirmed proposals strictly outside main hooks/memory notes!
+        if status_tag == "UNCONFIRMED_PROPOSAL":
+            unconf_reason = (args.unconfirmed_reason or "").strip()
+            mem_lines.append(f"- **未确认放行原因**：{unconf_reason}")
+            p1 = prepare_auto_asset_upsert(vault_dir, f"未确认提案/{book_title}_钩子提案.md", hooks_header, entry_key, hook_body, permissions=perms)
+            p2 = prepare_auto_asset_upsert(vault_dir, f"未确认提案/{book_title}_记忆提案.md", mem_header, entry_key, "\n".join(mem_lines), permissions=perms)
+        else:
+            p1 = prepare_auto_asset_upsert(vault_dir, "钩子与断章库.md", hooks_header, entry_key, hook_body, permissions=perms)
+            p2 = prepare_auto_asset_upsert(vault_dir, f"{book_title}/连载记忆与伏笔.md", mem_header, entry_key, "\n".join(mem_lines), permissions=perms)
 
         tx = MultiFileTransaction(dry_run=args.dry_run)
         written_meta: list[dict[str, Any]] = []

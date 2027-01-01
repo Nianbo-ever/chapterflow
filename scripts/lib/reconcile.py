@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .chapter_utils import chinese_to_int
 from .metrics import strip_frontmatter_preserve_lines
 
 # Closed-class function/light words (NOT sample-specific stopwords).
@@ -269,19 +270,82 @@ def _match_event_in_prose(
     return best
 
 
+CN_NUM_UNIT_RE = re.compile(
+    r"([零〇一二两三四五六七八九十百千]+)(?=\s*(?:张|枚|颗|发|块|份|个|只|支|册|本|瓶|箱|袋|盒|盏|条|根|柄|套|批|组|件|斤|两|升|米|元|点|单位))"
+)
+CN_BARE_NUM_AFTER_RES_RE = re.compile(r"([零〇一二两三四五六七八九十百千]{1,6})")
+IGNORANCE_NEGATION_RE = re.compile(
+    r"不知道|不知|没听说|猜不到|并不清楚|不清楚|未察觉|毫不知情|无从得知|忘了|记不清|尚未|还没(?:查|弄|搞|拿|收|看|知)|未知|不了解"
+)
+
+
+def _replace_cn_num_units(text: str) -> str:
+    """Convert Chinese numerals attached to measure units into Arabic digits for uniform comparison."""
+    def _conv(m: re.Match[str]) -> str:
+        val = chinese_to_int(m.group(1))
+        return str(val) if val is not None else m.group(1)
+    return CN_NUM_UNIT_RE.sub(_conv, text)
+
+
+def _resource_match_aliases(resource_name: str) -> list[str]:
+    """Return full resource name plus core trailing noun (>=2 chars) when resource is a long compound."""
+    aliases = [resource_name]
+    if len(resource_name) >= 5:
+        for tail_len in (4, 3):
+            tail = resource_name[-tail_len:]
+            if tail not in GENERIC_CLOSED_CLASS and tail not in aliases:
+                aliases.append(tail)
+    return aliases
+
+
 def _extract_resource_numbers_in_prose(prose: str, resource_name: str) -> list[float]:
-    pat = re.compile(
-        rf"{re.escape(resource_name)}[^\d\n]{{0,6}}(\d+(?:\.\d+)?)|"
-        rf"(\d+(?:\.\d+)?)\s*(?:张|枚|颗|发|块|份|个|点|单位)?\s*{re.escape(resource_name)}"
-    )
+    """Extract numeric quantities (Arabic AND Chinese numerals) bound to `resource_name`
+    using quantity-bearing expressions only (ignores ordinals like '第一份' and idioms like '一并'/'一叠').
+    """
+    unit_re = r"(?:张|枚|颗|发|块|份|个|只|支|册|本|瓶|箱|袋|盒|盏|条|根|柄|套|批|组|件|元|点|单位)"
+    cn_num = r"(?:[二两三四五六七八九十百千][零〇一二两三四五六七八九十百千]*)"
+    qty_num = rf"(\d+(?:\.\d+)?|{cn_num}|一(?={unit_re}))"
+    # Pre-normalize CN numbers attached directly to measure units (e.g. '十四份' -> '14份', '九支' -> '9支').
+    norm_prose = _replace_cn_num_units(prose)
+    # Strip ordinals like '第1份'/'第十二张' so they are never mistaken for remaining totals.
+    norm_prose = re.sub(r"第\s*(?:\d+|[零〇一二两三四五六七八九十百千]+)\s*(?:" + unit_re + r")?", " ", norm_prose)
+
     vals: list[float] = []
-    for m in pat.finditer(prose):
-        num_str = m.group(1) or m.group(2)
-        if num_str:
-            try:
-                vals.append(float(num_str))
-            except ValueError:
-                pass
+    for r_alias in _resource_match_aliases(resource_name):
+        # Pattern A: "<resource> ... (剩|余|还有|实收|实存|共|合计|总计|仅剩|最终|正好|刚好) <num>"
+        pat_after = re.compile(
+            rf"{re.escape(r_alias)}[^。\n]{{0,10}}(?:剩|余|还有|实收|实存|共|合计|总计|仅剩|最终|正好|刚好|为|是)\s*{qty_num}\s*(?:{unit_re})?"
+        )
+        # Pattern B: "<num><unit> <0..4 chars> <resource>"
+        pat_before = re.compile(
+            rf"(?<![第初\d一二两三四五六七八九十百千]){qty_num}\s*{unit_re}[\u4e00-\u9fff]{{0,4}}{re.escape(r_alias)}"
+        )
+        # Pattern C: "<resource> <0..3 non-clause chars> <digits>"
+        pat_tight_digit = re.compile(rf"{re.escape(r_alias)}[^\d，。！？；：\n]{{0,4}}(\d+(?:\.\d+)?)")
+        matches: list[tuple[int, float]] = []
+        for pat in (pat_after, pat_before, pat_tight_digit):
+            for m in pat.finditer(norm_prose):
+                raw = m.group(1)
+                if not raw:
+                    continue
+                if re.fullmatch(r"\d+(?:\.\d+)?", raw):
+                    try:
+                        matches.append((m.start(), float(raw)))
+                    except ValueError:
+                        pass
+                else:
+                    cv = chinese_to_int(raw)
+                    if cv is not None:
+                        matches.append((m.start(), float(cv)))
+        if matches:
+            matches.sort(key=lambda x: x[0])
+            # Deduplicate identical match start positions keeping first.
+            seen_pos: set[int] = set()
+            for pos, v in matches:
+                if pos not in seen_pos:
+                    seen_pos.add(pos)
+                    vals.append(v)
+            break
     return vals
 
 
@@ -301,7 +365,9 @@ def reconcile_prose_with_graph(
         body_no_title = body
         title_line_offset = 0
 
-    paras = _split_paragraphs_with_offsets(body_no_title)
+    # Normalize Chinese numerals with measure units inside event matching text too.
+    norm_body_no_title = _replace_cn_num_units(body_no_title)
+    paras = _split_paragraphs_with_offsets(norm_body_no_title)
     for p in paras:
         p["line_no"] += title_line_offset
 
@@ -339,7 +405,7 @@ def reconcile_prose_with_graph(
         built: list[tuple[str, str, dict[str, Any]]] = []
         for idx_ev, (lbl, txt) in enumerate(ev_specs):
             others = [t for j, (_, t) in enumerate(ev_specs) if j != idx_ev]
-            sig = _extract_event_signature(txt, known_names, others)
+            sig = _extract_event_signature(_replace_cn_num_units(txt), known_names, [_replace_cn_num_units(o) for o in others])
             token_pool.update(sig["actions"] + sig["objects"] + sig["exact_phrases"])
             built.append((lbl, txt, sig))
         all_scene_sigs[sid] = built
@@ -366,30 +432,73 @@ def reconcile_prose_with_graph(
                     "minimal_fix": f"在正文中补入 '{pname}' 的对应行动/对话，或更新因果图",
                 })
             else:
+                # Knowledge-leak check: require multi-term co-occurrence (>=2 non-generic anchors
+                # OR 1 exact distinctive >=4-char phrase NOT echoed in knows/background) in the SAME sentence!
+                knows_corpus = " ".join(str(x) for x in (list(p.get("knows") or []) + list(p.get("uses_knowledge") or [])))
                 for blind_spot in p.get("does_not_know", []):
                     bs_str = str(blind_spot).strip()
+                    raw_bs_anchors = _anchor_keywords(bs_str, limit=6)
                     bs_anchors = [
-                        a for a in _anchor_keywords(bs_str, limit=4)
+                        a for a in raw_bs_anchors
                         if not _is_generic_background(a, df_map, len(paras))
+                        and a not in knows_corpus
+                        and len(a) >= 2
+                        and not re.match(r"^(?:那|这|其|某)[一二两三四五六七八九十几]?(?:个|枚|份|张|件|处|人|次)$", a)
                     ]
                     if not bs_anchors:
                         continue
+                    # Extract distinctive contiguous >=4-char content slices from blind_spot (minus common particles).
+                    bs_phrases = [
+                        ch.strip()
+                        for ch in SPLIT_CLAUSE_RE.split(bs_str)
+                        if len(ch.strip()) >= 4 and ch.strip() not in knows_corpus
+                    ]
+                    # Also allow full blind_spot match when >= 4 chars.
+                    if len(bs_str) >= 4 and bs_str not in knows_corpus and bs_str not in bs_phrases:
+                        bs_phrases.append(bs_str)
                     for idx_ln, ln in enumerate(lines, 1):
-                        if pname in ln and any(a in ln for a in bs_anchors):
-                            if re.search(r"不知道|不知|没听说|猜不到|并不清楚|未察觉|毫不知情|无从得知|忘了|记不清", ln):
+                        if IGNORANCE_NEGATION_RE.search(ln):
+                            continue
+                        # Split line into sentences so cross-sentence unrelated mentions don't merge.
+                        for sent in SENT_SPLIT_RE.findall(ln):
+                            s_clean = sent.strip()
+                            if not s_clean:
                                 continue
-                            matched_bs = [a for a in bs_anchors if a in ln]
+                            # Check either participant appears in the sentence/line (for dialogue spoken by participant).
+                            if pname not in ln:
+                                continue
+                            matched_bs = [a for a in bs_anchors if a in s_clean]
+                            matched_ph = [ph for ph in bs_phrases if ph in s_clean]
+                            # Filter overlapping substrings so '电网闪断' + '电网闪' counts as 1 anchor, NOT 2!
+                            uniq_matched: list[str] = []
+                            for tok in sorted(set(matched_bs), key=len, reverse=True):
+                                if not any(tok in prev for prev in uniq_matched):
+                                    uniq_matched.append(tok)
+                            # Require >=2 disjoint anchors OR an exact distinctive >=4-char phrase.
+                            # Prefer rare content phrases (DF <= 2).
+                            has_multi_anchor = len(uniq_matched) >= 2
+                            has_exact_phrase = any(df_map.get(ph, 0) <= 2 or len(ph) >= 5 for ph in matched_ph)
+                            if not (has_multi_anchor or has_exact_phrase):
+                                continue
+                            # Skip when line explicitly references a known speaker other than pname saying it?
+                            # Leave speaker nuance to Logic Auditor once multi-term evidence passes!
+                            conf = 0.85 if matched_ph else (0.76 if len(uniq_matched) >= 3 else 0.70)
                             candidates.append({
                                 "check": "possible_knowledge_leak",
                                 "severity": "REVIEW_REQUIRED",
                                 "scene_id": sid,
                                 "line": idx_ln,
-                                "confidence": 0.72 if len(matched_bs) >= 2 else 0.55,
-                                "anchor_evidence": {"participant": pname, "matched_terms": matched_bs},
-                                "detail": f"行 L{idx_ln} 同时出现 '{pname}' 与其不知情事项 '{bs_str}' 的非通用锚点（须核查是否未卜先知）",
-                                "evidence": ln.strip()[:80],
+                                "confidence": conf,
+                                "anchor_evidence": {
+                                    "participant": pname,
+                                    "matched_terms": uniq_matched,
+                                    "matched_phrases": matched_ph[:3],
+                                },
+                                "detail": f"行 L{idx_ln} 出现 '{pname}' 与其不知情事项 '{bs_str}' 的多词共现锚点（须核查是否未卜先知）",
+                                "evidence": s_clean[:80],
                                 "auditor": "Logic Auditor",
                             })
+                            break
 
         # 2. Key event order via multi-term co-occurrence + DF background suppression.
         built_evs = all_scene_sigs.get(sid, [])
@@ -477,9 +586,26 @@ def reconcile_prose_with_graph(
                 for rn, dv in dmap.items():
                     if isinstance(dv, (int, float)):
                         valid_by_res.setdefault(str(rn), set()).add(abs(float(dv)))
+        tail_norm = _replace_cn_num_units("\n".join(p["text"] for p in paras[-4:])) if paras else ""
+        settle_pat = re.compile(
+            r"(?:最终|还剩|只剩|仅剩|剩下|实收|实存|合计|总计|正好|刚好|余下|核定|写下)[^\d一二两三四五六七八九十百千\n]{0,6}(\d+(?:\.\d+)?|[一二两三四五六七八九十百千]+)"
+        )
+        tail_settlement_nums: set[float] = set()
+        for sm in settle_pat.finditer(tail_norm):
+            raw_s = sm.group(1)
+            if re.fullmatch(r"\d+(?:\.\d+)?", raw_s):
+                tail_settlement_nums.add(float(raw_s))
+            else:
+                cv_s = chinese_to_int(raw_s)
+                if cv_s is not None:
+                    tail_settlement_nums.add(float(cv_s))
         for rname, expected_final in final_after_by_res.items():
             prose_vals = _extract_resource_numbers_in_prose(body_no_title, rname)
             if not prose_vals:
+                continue
+            # If the closing 4 paragraphs explicitly settle on the exact expected total (Arabic or CN),
+            # do not false-positive on an earlier intermediate running total or partial delta mention.
+            if expected_final in tail_settlement_nums:
                 continue
             if prose_vals[-1] != expected_final and prose_vals[-1] not in valid_by_res.get(rname, set()):
                 blocking.append({

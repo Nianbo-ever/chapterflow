@@ -1,0 +1,100 @@
+{
+  "doc_id": "h25_logic_neg_01",
+  "track": "logic",
+  "label": "neg",
+  "genre": "都市鉴宝",
+  "expected_defects": [],
+  "registry": {
+    "schema_version": "2.0.0",
+    "book_title": "漆匣迷踪",
+    "entities": [
+      {
+        "entity_id": "char_001",
+        "type": "character",
+        "canonical_name": "沈砚",
+        "aliases": ["沈老师"],
+        "forbidden_variants": [],
+        "first_seen_chapter": 1,
+        "status": "approved",
+        "source": "author",
+        "naming_rationale": "",
+        "reader_explanation": "",
+        "related_entities": [],
+        "notes": "资深漆器鉴定师"
+      },
+      {
+        "entity_id": "char_002",
+        "type": "character",
+        "canonical_name": "陆明远",
+        "aliases": ["陆主管"],
+        "forbidden_variants": [],
+        "first_seen_chapter": 1,
+        "status": "approved",
+        "source": "author",
+        "naming_rationale": "",
+        "reader_explanation": "",
+        "related_entities": [],
+        "notes": "拍卖行拍品主管"
+      }
+    ]
+  },
+  "causal_graph": {
+    "schema_version": "2.0.0",
+    "chapter_number": 1,
+    "scenes": [
+      {
+        "scene_id": "s1",
+        "time": "21:00",
+        "location": "拍卖行地下二层后台鉴定室",
+        "participants": [
+          {
+            "name": "沈砚",
+            "goal": "逐一核验上拍漆器锦盒的漆胎与内衬真伪",
+            "knows": ["大漆老化光泽特征", "近代机器织造斜纹特征", "电动微雕刀痕特征"],
+            "does_not_know": ["委托方具体隐瞒动机"],
+            "uses_knowledge": ["大漆老化光泽特征", "近代机器织造斜纹特征", "电动微雕刀痕特征"]
+          },
+          {
+            "name": "陆明远",
+            "goal": "尽快完成清点以便次日图录拍摄和保险投保",
+            "knows": ["图录预留十五个版面", "委托方下午催促两次"],
+            "does_not_know": ["其中三个锦盒存在后仿工艺破绽"],
+            "uses_knowledge": ["图录预留十五个版面"]
+          }
+        ],
+        "preconditions": [
+          "秋拍图录摄影团队次日上午十点进驻",
+          "鉴定室硬木托盘内初始存放十五个待核验的漆器锦盒"
+        ],
+        "trigger_event": "沈砚在冷光放大灯下检查第十三至十五号锦盒时，发现底漆光泽发涩、内衬绫绢呈近代机器斜纹且款识留有电动刀崩茬",
+        "protagonist_action": "沈砚拒绝为赶图录而放行存疑拍品，贴上朱砂退件签后将三个问题锦盒锁入红木封箱并在台账上逐一销账退回",
+        "resistance": "陆明远担心临时撤件导致图录改版、保险重算以及委托方闹事",
+        "key_choice": "沈砚坚持守住拍卖行信誉，宁可连夜改版也坚决剔除三个存疑漆器锦盒",
+        "cost_paid": "秋拍图录与保险清单需连夜调整，并承担委托方次日追责的风险",
+        "direct_consequence": "陆明远复核账物后确认退回三个，台面上保留待拍的合格漆器锦盒最终剩下十二个",
+        "state_changes": [
+          "三个存疑漆器锦盒被贴签锁入红木封箱并登记退回",
+          "鉴定室留存合格漆器锦盒数量由15个变为12个"
+        ],
+        "reader_gains": [
+          "建立沈砚严谨专业的鉴定师形象",
+          "明确该批拍品最终十二件入拍"
+        ],
+        "open_questions": [
+          "这批同时掺入三件高仿锦盒的货源背后究竟是谁在运作"
+        ],
+        "resources_before": {
+          "漆器锦盒": 15
+        },
+        "resources_delta": {
+          "漆器锦盒": -3
+        },
+        "resources_after": {
+          "漆器锦盒": 12
+        },
+        "counterfactual_check": "若沈砚未逐一打灯细验底漆与绫绢纹理，三个存疑锦盒将混入图录，引发预展与拍场真伪纠纷。"
+      }
+    ],
+    "causal_edges": []
+  }
+}

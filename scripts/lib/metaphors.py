@@ -246,25 +246,26 @@ def audit_metaphors(
 
     count = len(hits)
     density_per_1000 = round(count * 1000.0 / max(1, total_words), 2)
+    # Smooth length-scaled budget (eliminates cliffs like 2 metaphors failing at 1929 words when 2000 allows 2!).
     if total_words < short_chapter_word_threshold:
         allowed_for_len = min(max_per_2000_words, short_chapter_max_explicit)
-    elif total_words <= 2200:
-        allowed_for_len = max_per_2000_words
+        effective_density_limit = max(max_per_1000_words, round(allowed_for_len * 1000.0 / max(1, total_words), 2))
     else:
-        allowed_for_len = max(1, int(round(max_per_2000_words * (total_words / 2000.0))))
+        allowed_for_len = max(1, int(max_per_2000_words * (total_words / 2000.0) + 0.5))
+        effective_density_limit = max(max_per_1000_words, round(allowed_for_len * 1000.0 / max(1, total_words), 2))
 
     warnings: list[dict[str, Any]] = list(wl_warnings)
     if count > allowed_for_len:
         warnings.append({
             "rule": "metaphor_budget_exceeded",
             "severity": "REVIEW_REQUIRED",
-            "detail": f"检测到 {count} 处显性比喻（密度 {density_per_1000}/千字），超过当前篇幅预算 {allowed_for_len}",
+            "detail": f"检测到 {count} 处显性比喻（密度 {density_per_1000}/千字），超过当前篇幅平滑预算 {allowed_for_len}",
         })
-    elif total_words >= 400 and density_per_1000 > max_per_1000_words:
+    elif total_words >= 400 and density_per_1000 > effective_density_limit:
         warnings.append({
             "rule": "metaphor_density_high",
             "severity": "REVIEW_REQUIRED",
-            "detail": f"每千字显性比喻密度 {density_per_1000} > 阈值 {max_per_1000_words}",
+            "detail": f"每千字显性比喻密度 {density_per_1000} > 篇幅平滑阈值 {effective_density_limit}",
         })
 
     for h in hits:

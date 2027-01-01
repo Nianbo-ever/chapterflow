@@ -148,7 +148,8 @@ def cmd_language(args: Any) -> int:
     report = audit_language_integrity(read_text_strict(Path(args.file)))
     report["mode"] = "strict" if strict else "diagnostic_non_strict"
     emit_output(report, as_json=args.json, text_lines=[f"[mode={report['mode']}]"] + format_language_report(report))
-    if report["deterministic_count"] > 0 or (strict and report["semantic_candidate_count"] > 0):
+    strict_sem = report.get("strict_semantic_count", report["semantic_candidate_count"])
+    if report["deterministic_count"] > 0 or (strict and strict_sem > 0):
         return exit_codes.CHECK_FAILED
     return exit_codes.OK
 
@@ -353,7 +354,7 @@ def cmd_promote(args: Any) -> int:
 
 
 def cmd_sync_obsidian(args: Any) -> int:
-    extra = [args.project_dir, args.chapter_file] + (["--report", args.report] if args.report else []) + (["--packet", args.packet] if args.packet else []) + (["--evidence", args.evidence] if args.evidence else []) + (["--book", args.book] if args.book else []) + (["--obsidian-vault", args.obsidian_vault] if args.obsidian_vault else []) + (["--allow-obsidian-write"] if args.allow_obsidian_write else []) + (["--allow-unconfirmed-proposal"] if args.allow_unconfirmed_proposal else []) + (["--dry-run"] if args.dry_run else []) + (["--json"] if args.json else [])
+    extra = [args.project_dir, args.chapter_file] + (["--report", args.report] if args.report else []) + (["--packet", args.packet] if args.packet else []) + (["--evidence", args.evidence] if args.evidence else []) + (["--book", args.book] if args.book else []) + (["--obsidian-vault", args.obsidian_vault] if args.obsidian_vault else []) + (["--allow-obsidian-write"] if args.allow_obsidian_write else []) + (["--allow-unconfirmed-proposal"] if args.allow_unconfirmed_proposal else []) + (["--unconfirmed-reason", args.unconfirmed_reason] if args.unconfirmed_reason else []) + (["--dry-run"] if args.dry_run else []) + (["--json"] if args.json else [])
     return _delegate_json_safe("sync_obsidian.py", extra, as_json=args.json)
 
 
@@ -365,6 +366,8 @@ def cmd_eval(args: Any) -> int:
         ("adversarial", [sys.executable, str(tests_dir / "unit" / "test_adversarial.py")]),
         ("holdout", [sys.executable, str(tests_dir / "unit" / "test_holdout.py")]),
         ("regression_v023", [sys.executable, str(tests_dir / "regression_v023" / "run_regression_v023.py"), "--max-fpr", "0.10", "--max-fnr", "0.05"]),
+        ("regression_v024", [sys.executable, str(tests_dir / "regression_v024" / "run_regression_v024.py"), "--max-fpr", "0.50", "--max-fnr", "0.05"]),
+        ("holdout_v025_ood", [sys.executable, str(tests_dir / "holdout_v025" / "run_holdout_v025.py"), "--max-fpr", "0.50", "--max-fnr", "0.25"]),
         ("routing", [sys.executable, str(tests_dir / "routing" / "run_routing_eval.py")]),
         ("context_packet", [sys.executable, str(tests_dir / "integration" / "test_context_and_packet.py")]),
         ("serial_sim_3x10", [sys.executable, str(tests_dir / "integration" / "test_serial_simulation.py")]),
@@ -603,6 +606,7 @@ def build_parser() -> JsonFriendlyParser:
     sp.add_argument("--obsidian-vault", default=None)
     sp.add_argument("--allow-obsidian-write", action="store_true")
     sp.add_argument("--allow-unconfirmed-proposal", action="store_true")
+    sp.add_argument("--unconfirmed-reason", default=None)
     sp.add_argument("--dry-run", action="store_true")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(func=cmd_sync_obsidian)

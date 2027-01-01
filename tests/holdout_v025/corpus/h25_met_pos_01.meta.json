@@ -1,0 +1,24 @@
+{
+  "doc_id": "h25_met_pos_01",
+  "track": "metaphor",
+  "label": "pos",
+  "genre": "都市律政",
+  "expected_defects": [
+    {
+      "subtype": "explicit_simile",
+      "line_snippet": "会议室里的空气紧绷得像一根拉满的弓弦，谁也不肯先挪动指尖。"
+    },
+    {
+      "subtype": "adjacent_paragraph_simile",
+      "line_snippet": "周明远推过来的补充协议薄得如同一片随时会划破指腹的刀片，纸页边缘还带着刚打印出来的温热。"
+    },
+    {
+      "subtype": "adjacent_paragraph_simile",
+      "line_snippet": "陆沉舟没有立刻伸手去接，他垂眸盯着条款末尾那行加粗字体，眼神宛如一把冷静游走的手术刀，一寸寸剖开字句背后藏着的陷阱。"
+    },
+    {
+      "subtype": "explicit_simile",
+      "line_snippet": "听到电话那头合伙人的怒斥，周明远脸上的强硬顿时碎裂，整个人好比一尊被抽走底座的石膏像，僵在真皮转椅里动弹不得。"
+    }
+  ]
+}

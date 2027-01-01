@@ -102,16 +102,22 @@ def _resolve_approval_secret(approval_key: str | None, *, project_root: Path | N
     Never hardcoded in repository; weak/placeholder keys are rejected.
     """
     from .config import SKILL_DIR
+    from .atomic_io import reject_symlink_path
 
     mode = "explicit_arg"
     key = ""
+    require_key_file = os.environ.get("CHAPTERFLOW_REQUIRE_KEY_FILE", "").strip() == "1"
     if approval_key is not None:
+        if require_key_file:
+            raise InvalidStateTransitionError("CHAPTERFLOW_REQUIRE_KEY_FILE=1 forbids inline approval_key argument")
         key = approval_key.strip()
         mode = "explicit_arg"
     else:
         key_file_env = os.environ.get("CHAPTERFLOW_APPROVAL_KEY_FILE", "").strip()
         if key_file_env:
-            kf = Path(key_file_env).expanduser().resolve()
+            kf_raw = Path(key_file_env).expanduser()
+            reject_symlink_path(kf_raw)
+            kf = kf_raw.resolve()
             if kf == SKILL_DIR.resolve() or SKILL_DIR.resolve() in kf.parents:
                 raise InvalidStateTransitionError("host approval key file MUST reside outside SKILL_DIR")
             if project_root is not None:
@@ -120,9 +126,17 @@ def _resolve_approval_secret(approval_key: str | None, *, project_root: Path | N
                     raise InvalidStateTransitionError("host approval key file MUST reside outside project_root")
             if not kf.is_file():
                 raise InvalidStateTransitionError("CHAPTERFLOW_APPROVAL_KEY_FILE does not exist")
+            if os.name == "posix":
+                fmode = kf.stat().st_mode
+                if fmode & 0o044:
+                    raise InvalidStateTransitionError("host approval key file must not be group/world-readable (chmod 600)")
             key = read_text_strict(kf).strip()
             mode = "key_file"
         else:
+            if require_key_file:
+                raise InvalidStateTransitionError(
+                    "CHAPTERFLOW_REQUIRE_KEY_FILE=1 requires isolated CHAPTERFLOW_APPROVAL_KEY_FILE"
+                )
             key = os.environ.get("CHAPTERFLOW_APPROVAL_SECRET", "").strip()
             mode = "env"
 

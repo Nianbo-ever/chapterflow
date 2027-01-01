@@ -1,0 +1,60 @@
+{
+  "doc_id": "h25_entity_pos_02",
+  "track": "entity",
+  "polarity": "positive",
+  "genre": "近未来回收站",
+  "title": "第一章 废铁里的蓝光",
+  "registry": {
+    "schema_version": "2.0.0",
+    "entities": [
+      {
+        "id": "ent_01",
+        "name": "林拓",
+        "type": "character",
+        "aliases": [],
+        "description": "近未来废料场的义体分拣工。"
+      },
+      {
+        "id": "ent_02",
+        "name": "老陈",
+        "type": "character",
+        "aliases": [],
+        "description": "回收站工头，贪财市侩。"
+      },
+      {
+        "id": "ent_03",
+        "name": "灰烬回收站",
+        "type": "location",
+        "aliases": [],
+        "description": "高墙外围的废旧金属与义体拆解场。"
+      },
+      {
+        "id": "ent_04",
+        "name": "磁能切割钳",
+        "type": "item",
+        "aliases": [],
+        "description": "林拓常用的老旧破损切割工具。"
+      }
+    ]
+  },
+  "expected_defects": [
+    {
+      "type": "unregistered_entity",
+      "subtype": "character",
+      "expected_name": "韩寂",
+      "note": "单姓新人物"
+    },
+    {
+      "type": "unregistered_entity",
+      "subtype": "organization",
+      "expected_name": "赤穹财团",
+      "note": "新公司"
+    },
+    {
+      "type": "unregistered_entity",
+      "subtype": "item",
+      "expected_name": "潮汐芯片",
+      "note": "新道具"
+    }
+  ]
+}

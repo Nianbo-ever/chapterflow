@@ -142,6 +142,12 @@ def _summarize_human_scores(csv_path: Path, mapping_path: Path | None, *, expect
                 f"(first 5: {missing_pairs[:5]})"
             )
 
+    if any(r_id.lower().startswith(("ai_", "bot_", "llm_", "agent_")) for r_id in seen_rater_items):
+        return {
+            "status": "REJECTED_NON_HUMAN_RATER",
+            "error": "AI/bot/LLM rater IDs cannot be submitted as human blind evaluation scores.",
+        }
+
     if validation_errors:
         if any("mapping missing" in e for e in validation_errors):
             return {"status": "INVALID_MAPPING", "errors": validation_errors[:30], "error_count": len(validation_errors)}
@@ -222,7 +228,54 @@ def main() -> int:
     parser.add_argument("--require-dual-prose", action="store_true")
     parser.add_argument("--summarize-scores", default=None)
     parser.add_argument("--mapping", default=None)
+    parser.add_argument("--verify-pack", default=None, help="校验已生成盲评包（72 篇文件 + scoring_sheet + 独立 mapping SHA-256 完整性）")
     args = parser.parse_args()
+
+    if args.verify_pack:
+        vp = Path(args.verify_pack).resolve()
+        mp = Path(args.mapping).resolve() if args.mapping else None
+        tasks_data = json.loads(read_text_strict(Path(__file__).with_name("golden_tasks_36.json")))
+        expected_ids = [t["task_id"] for t in tasks_data]
+        missing_files: list[str] = []
+        file_hashes: dict[str, str] = {}
+        import hashlib as _hl
+        for tid in expected_ids:
+            for lbl in ("A", "B"):
+                fp = vp / lbl / f"{tid}.md"
+                if not fp.is_file() or fp.stat().st_size == 0:
+                    missing_files.append(f"{lbl}/{tid}.md")
+                else:
+                    file_hashes[f"{lbl}/{tid}.md"] = _hl.sha256(fp.read_bytes()).hexdigest()[:16]
+        csv_p = vp / "scoring_sheet.csv"
+        csv_ok = csv_p.is_file()
+        map_ok = False
+        map_sep = False
+        map_sha = ""
+        if mp is not None and mp.is_file():
+            map_sep = (mp != vp and vp not in mp.parents)
+            mdata = json.loads(read_text_strict(mp))
+            map_sha = _hl.sha256(mp.read_bytes()).hexdigest()
+            map_ok = (
+                isinstance(mdata, dict)
+                and all(tid in mdata and set(mdata[tid].get(k) for k in ("A", "B")) == {"v01", "v02"} for tid in expected_ids)
+            )
+        summary = _summarize_human_scores(csv_p, mp) if (csv_ok and map_ok) else {"status": "INVALID_PACK"}
+        out = {
+            "status": "PACK_VERIFIED_PENDING_HUMAN_SCORES" if (not missing_files and csv_ok and map_ok and map_sep and summary["status"] == "UNVERIFIED_PENDING_HUMAN_REVIEW") else (
+                "PACK_AND_HUMAN_SCORES_VERIFIED" if (not missing_files and csv_ok and map_ok and map_sep and summary["status"] == "HUMAN_SCORES_SUMMARIZED") else "PACK_INVALID_OR_INCOMPLETE"
+            ),
+            "expected_blind_files": len(expected_ids) * 2,
+            "present_blind_files": len(file_hashes),
+            "missing_files": missing_files,
+            "scoring_sheet_exists": csv_ok,
+            "mapping_valid": map_ok,
+            "mapping_stored_outside_pack": map_sep,
+            "mapping_sha256_prefix": map_sha[:16],
+            "blind_pack_digest_sha256": _hl.sha256(json.dumps(file_hashes, sort_keys=True).encode("utf-8")).hexdigest(),
+            "score_summary": summary,
+        }
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 0 if out["status"] == "PACK_AND_HUMAN_SCORES_VERIFIED" else 1
 
     if args.summarize_scores:
         summary = _summarize_human_scores(Path(args.summarize_scores), Path(args.mapping) if args.mapping else None)

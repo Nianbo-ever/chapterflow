@@ -1320,6 +1320,154 @@ class TestSafetyFoundation(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertEqual(json.loads(p.stdout)["status"], "FAIL")
 
+    def test_45_permissions_default_deny_loaded_into_set(self) -> None:
+        p_def = PermissionSet.default()
+        for sc in ("draft:write", "context:obsidian:read", "project:memory:write", "chapter:promote", "obsidian:write", "external:publish"):
+            self.assertIn(sc, p_def.denied)
+            self.assertFalse(p_def.has(sc))
+        # Explicit grant lifts config default deny for draft:write, keeping all other defaults denied.
+        p_w = PermissionSet.from_grants(["draft:write"])
+        self.assertTrue(p_w.has("draft:write"))
+        self.assertNotIn("draft:write", p_w.denied)
+        self.assertIn("obsidian:write", p_w.denied)
+        # Explicit deny still beats explicit grant!
+        with self.assertRaises(ScopeDeniedError):
+            PermissionSet.from_grants(["draft:write"], denied_scopes=["draft:write"])
+
+    def test_46_require_key_file_host_signing_isolation(self) -> None:
+        from lib.state import InvalidStateTransitionError, save_chapter_state
+        from lib.writer_packet import compute_canonical_sha256
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            proj = d / "proj"; (proj / "drafts").mkdir(parents=True)
+            ch = proj / "drafts" / "ch01.md"; ch.write_text("# 第1章\n正文。\n", encoding="utf-8")
+            ev = proj / "drafts" / "ev.json"; ev.write_text('{"ok":true}\n', encoding="utf-8")
+            pkt = proj / "drafts" / "ch01_packet.json"
+            raw_pkt = {"schema_version": "2.2.0", "chapter_number": 1}
+            raw_pkt["packet_hash"] = compute_canonical_sha256(raw_pkt)
+            pkt.write_text(json.dumps(raw_pkt), encoding="utf-8")
+            perms = PermissionSet.from_grants(["draft:write", "chapter:promote", "project:memory:write"])
+            for st in ("idea", "outlined", "brief_ready", "drafting", "draft_ready", "in_review"):
+                save_chapter_state(proj, chapter_number=1, new_status=st, draft_path=ch if "draft" in st else None, packet_path=pkt if st == "brief_ready" else None, permissions=perms)
+            old_req = os.environ.get("CHAPTERFLOW_REQUIRE_KEY_FILE")
+            old_kf = os.environ.get("CHAPTERFLOW_APPROVAL_KEY_FILE")
+            try:
+                os.environ["CHAPTERFLOW_REQUIRE_KEY_FILE"] = "1"
+                os.environ.pop("CHAPTERFLOW_APPROVAL_KEY_FILE", None)
+                # Inline approval_key MUST be refused under CHAPTERFLOW_REQUIRE_KEY_FILE=1!
+                with self.assertRaises(InvalidStateTransitionError):
+                    save_chapter_state(proj, chapter_number=1, new_status="approved", draft_path=ch, packet_path=pkt, evidence_path=ev, approver="ed", review_evidence="ev.json", permissions=perms, approval_key="StrongInlineKey-9988!")
+                # External key file works!
+                ext_kf = d / "isolated.key"; ext_kf.write_text("StrongIsolatedKey-9988!\n", encoding="utf-8")
+                os.environ["CHAPTERFLOW_APPROVAL_KEY_FILE"] = str(ext_kf)
+                rec = save_chapter_state(proj, chapter_number=1, new_status="approved", draft_path=ch, packet_path=pkt, evidence_path=ev, approver="ed", review_evidence="ev.json", permissions=perms)
+                self.assertEqual(rec["host_approval_binding"]["mode"], "key_file")
+            finally:
+                if old_req is None:
+                    os.environ.pop("CHAPTERFLOW_REQUIRE_KEY_FILE", None)
+                else:
+                    os.environ["CHAPTERFLOW_REQUIRE_KEY_FILE"] = old_req
+                if old_kf is None:
+                    os.environ.pop("CHAPTERFLOW_APPROVAL_KEY_FILE", None)
+                else:
+                    os.environ["CHAPTERFLOW_APPROVAL_KEY_FILE"] = old_kf
+
+    def test_47_sync_unconfirmed_host_gate_and_quarantine(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            proj = d / "proj"; (proj / "drafts").mkdir(parents=True)
+            vault = d / "vault"; (vault / ".obsidian").mkdir(parents=True)
+            ch = proj / "drafts" / "ch01_draft.md"; ch.write_text("# 第1章 测试\n正文内容足够长。\n", encoding="utf-8")
+            # Bare --allow-unconfirmed-proposal without reason/token MUST fail!
+            p1 = subprocess.run([sys.executable, str(SCRIPTS_DIR / "sync_obsidian.py"), str(proj), str(ch), "--obsidian-vault", str(vault), "--allow-obsidian-write", "--allow-unconfirmed-proposal", "--json"], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(p1.returncode, 0)
+            self.assertIn("unconfirmed-reason", p1.stdout + p1.stderr)
+            # Reason without host token MUST fail!
+            env_no_tok = {k: v for k, v in os.environ.items() if k != "CHAPTERFLOW_UNCONFIRMED_SYNC_TOKEN"}
+            p2 = subprocess.run([sys.executable, str(SCRIPTS_DIR / "sync_obsidian.py"), str(proj), str(ch), "--obsidian-vault", str(vault), "--allow-obsidian-write", "--allow-unconfirmed-proposal", "--unconfirmed-reason", "临时备份待审", "--json"], env=env_no_tok, capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(p2.returncode, 0)
+            self.assertIn("CHAPTERFLOW_UNCONFIRMED_SYNC_TOKEN", p2.stdout + p2.stderr)
+            # With reason + host token, writes strictly to segregated 未确认提案/ folder!
+            env_tok = dict(env_no_tok, CHAPTERFLOW_UNCONFIRMED_SYNC_TOKEN="HostGateToken-4455")
+            p3 = subprocess.run([sys.executable, str(SCRIPTS_DIR / "sync_obsidian.py"), str(proj), str(ch), "--obsidian-vault", str(vault), "--allow-obsidian-write", "--allow-unconfirmed-proposal", "--unconfirmed-reason", "临时备份待审", "--json"], env=env_tok, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(p3.returncode, 0, p3.stdout + p3.stderr)
+            self.assertFalse((vault / "ChapterFlow自动资产" / "钩子与断章库.md").exists())
+            self.assertTrue((vault / "ChapterFlow自动资产" / "未确认提案").is_dir())
+
+    def test_48_alias_anti_self_approval_in_registry(self) -> None:
+        from lib.consistency import validate_gate_inputs
+        reg = {
+            "schema_version": "2.0.0", "book_title": "T",
+            "entities": [
+                {"entity_id": "c1", "type": "character", "canonical_name": "合法甲", "aliases": ["周衍", "坏变体", "未批乙"], "forbidden_variants": ["坏变体"], "first_seen_chapter": 1, "status": "approved", "source": "author", "naming_rationale": "", "reader_explanation": "", "related_entities": [], "notes": ""},
+                {"entity_id": "c2", "type": "character", "canonical_name": "未批乙", "aliases": [], "forbidden_variants": [], "first_seen_chapter": 1, "status": "candidate", "source": "author", "naming_rationale": "", "reader_explanation": "", "related_entities": [], "notes": ""},
+            ],
+        }
+        errs = validate_gate_inputs(prose_text="# 第1章\n", cli_chapter=1, cg_path=None, graph_data=None, reg_data=reg, brief_data=None, packet_data=None)
+        self.assertTrue(any("entity_alias_self_approves_pollution_term" in e for e in errs))
+        self.assertTrue(any("entity_alias_conflicts_forbidden_variant" in e for e in errs))
+        self.assertTrue(any("entity_alias_launders_non_approved" in e for e in errs))
+
+    def test_49_all_source_future_quarantine_and_rule_upgrades(self) -> None:
+        from lib.context_builder import build_context
+        from lib.language_integrity import audit_language_integrity
+        from lib.metaphors import audit_metaphors
+        from lib.reconcile import _extract_resource_numbers_in_prose
+        # Future quarantine across ledger foreshadowing, summaries hook_note, obsidian note, WNA!
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            proj = d / "proj"; (proj / "memory").mkdir(parents=True)
+            vault = d / "vault"; (vault / ".obsidian" / "plugins" / "web-novel-assistant").mkdir(parents=True)
+            (proj / "memory" / "ledger.md").write_text(
+                "# 台账\n## 2. 伏笔台账\n| 编号 | 埋设 | 内容 | 等级 | 状态 | 窗口 |\n|---|---|---|---|---|---|\n"
+                "| F1 | 第1章 | 幕后真凶其实一直是会计，留到后面揭晓 | 高 | 待回收 | 第2章 |\n",
+                encoding="utf-8",
+            )
+            (proj / "memory" / "summaries.md").write_text(
+                "### 第1章 · 开局\n- **核心推进**：常规盘点\n- **章末卡点**：终局揭晓真相在阁楼密室\n",
+                encoding="utf-8",
+            )
+            (vault / "钩子笔记.md").write_text("普通钩子。\n最终反转在地下室秘密暗门。\n", encoding="utf-8")
+            (vault / ".obsidian" / "plugins" / "web-novel-assistant" / "data.json").write_text(
+                json.dumps({"foreshadowing": [{"title": "后来才知道的密钥", "description": "未来真相是假钥匙", "status": "pending", "plantedChapter": 1}], "timeline": [{"time": "t1", "title": "大结局曝光叛徒", "items": [{"chapter": 1}]}]}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            perms = PermissionSet.from_grants(["context:obsidian:read"])
+            ctx = build_context(proj, target_chapter=2, mode="write", permissions=perms, explicit_obsidian_vault=str(vault), obsidian_queries=["钩子"], dry_run=True)
+            ctx_dump = json.dumps(ctx, ensure_ascii=False)
+            for secret in ("会计", "阁楼密室", "秘密暗门", "假钥匙", "叛徒"):
+                self.assertNotIn(secret, ctx_dump, f"future spoiler leaked verbatim: {secret}")
+
+        # Chinese numeral parsing + smooth metaphor budget + non-blocking pronoun advisory!
+        self.assertIn(14.0, _extract_resource_numbers_in_prose("最终实收十四份报销单，并封存。", "报销单"))
+        self.assertIn(9.0, _extract_resource_numbers_in_prose("托盘上还剩九支蓝盖血样管。", "血样管"))
+        mrep = audit_metaphors("# 第1章\n" + "普通叙述。" * 360 + "\n门像铁墙一样。\n\n" + "常规推进。" * 100 + "\n声音如同鼓点。\n", max_per_2000_words=2)
+        self.assertEqual(mrep["warnings_count"], 0, mrep)
+        lrep = audit_language_integrity("# 第1章\n" + "桌面整洁安静，灯光明亮稳定。\n\n" * 7 + "他走过去看了一眼。\n")
+        self.assertGreaterEqual(lrep["advisory_count"], 1)
+        self.assertEqual(lrep["strict_semantic_count"], 0)
+        self.assertEqual(lrep["status"], "PASS_WITH_ADVISORIES")
+
+    def test_50_ood_gate_nonzero_and_reject_ai_rater(self) -> None:
+        p_ood = subprocess.run(
+            [sys.executable, str(SKILL_DIR / "tests" / "regression_v024" / "run_regression_v024.py"), "--max-fpr", "-0.01"],
+            capture_output=True, text=True, encoding="utf-8",
+        )
+        self.assertNotEqual(p_ood.returncode, 0)
+        self.assertEqual(json.loads(p_ood.stdout)["status"], "FAIL")
+
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            tasks_36 = json.loads((SKILL_DIR / "tests" / "golden" / "golden_tasks_36.json").read_text(encoding="utf-8"))
+            full_map = {t["task_id"]: {"A": "v01", "B": "v02"} for t in tasks_36}
+            mp = d / "map.json"; mp.write_text(json.dumps(full_map), encoding="utf-8")
+            hdr = "task_id,blind_label,rater_id,logic_errors_count,omission_fragment_count,metaphor_count,excess_metaphor_count,unregistered_entities_count,logic_score_1_5,clarity_score_1_5,language_score_1_5,naming_score_1_5,metaphor_score_1_5,hook_score_1_5,accept_yes_no,notes\n"
+            rows = [hdr] + [f"{t['task_id']},{lbl},ai_grader,0,0,1,0,0,4,4,4,4,4,4,yes,\n" for t in tasks_36 for lbl in ("A", "B")]
+            cp = d / "ai.csv"; cp.write_text("".join(rows), encoding="utf-8")
+            p_ai = subprocess.run([sys.executable, str(SKILL_DIR / "tests" / "golden" / "run_golden_pipeline.py"), "--summarize-scores", str(cp), "--mapping", str(mp)], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(p_ai.returncode, 0)
+            self.assertEqual(json.loads(p_ai.stdout)["status"], "REJECTED_NON_HUMAN_RATER")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

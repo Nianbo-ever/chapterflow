@@ -109,18 +109,44 @@ def validate_gate_inputs(
 
     approved_reg: set[str] = set()
     non_approved_reg: dict[str, str] = {}
+    all_forbidden_variants: dict[str, str] = {}
     if isinstance(reg_data, dict):
+        # First pass: collect canonical statuses & forbidden variants.
         for e in reg_data.get("entities", []):
             if not isinstance(e, dict):
                 continue
             cn = str(e.get("canonical_name") or "").strip()
             st = str(e.get("status") or "").strip()
+            for fv in (e.get("forbidden_variants") or []):
+                fvs = str(fv).strip()
+                if fvs:
+                    all_forbidden_variants[fvs] = cn
             if not cn:
                 continue
             if st == "approved":
                 approved_reg.add(cn)
             else:
                 non_approved_reg[cn] = st
+        # Second pass: alias anti-self-approval! Aliases MUST NOT sneak in pollution terms,
+        # forbidden_variants, or canonical names/aliases of candidate/retired entities.
+        for idx, e in enumerate(reg_data.get("entities", [])):
+            if not isinstance(e, dict):
+                continue
+            cn = str(e.get("canonical_name") or "").strip()
+            st = str(e.get("status") or "").strip()
+            for al in (e.get("aliases") or []):
+                als = str(al).strip()
+                if not als:
+                    continue
+                for bad in pollution:
+                    if _hits_pollution(als, bad):
+                        errors.append(f"entity_alias_self_approves_pollution_term({cn}): alias '{als}' matches blocklist '{bad}'")
+                if als in all_forbidden_variants:
+                    errors.append(f"entity_alias_conflicts_forbidden_variant({cn}): alias '{als}' is a forbidden_variant of '{all_forbidden_variants[als]}'")
+                if st == "approved" and als in non_approved_reg:
+                    errors.append(f"entity_alias_launders_non_approved({cn}): alias '{als}' belongs to non-approved entity (status='{non_approved_reg[als]}')")
+                if st != "approved":
+                    non_approved_reg.setdefault(als, st)
 
     if isinstance(brief_data, dict):
         br_ent = brief_data.get("allowed_new_entities") or {}

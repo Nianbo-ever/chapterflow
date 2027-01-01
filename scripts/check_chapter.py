@@ -248,9 +248,10 @@ def main() -> int:
         else:
             stages.append({"stage": "1b_reconcile", "status": "SKIPPED_DIAGNOSTIC", "failed": False})
 
-        # 3. Language integrity.
+        # 3. Language integrity (advisory pronoun risks do NOT block strict mode!).
         lang_res = audit_language_integrity(prose_text)
-        lang_failed = lang_res["deterministic_count"] > 0 or (strict and lang_res["semantic_candidate_count"] > 0)
+        lang_strict_sem = lang_res.get("strict_semantic_count", lang_res["semantic_candidate_count"])
+        lang_failed = lang_res["deterministic_count"] > 0 or (strict and lang_strict_sem > 0)
         stages.append({"stage": "3_language", "status": lang_res["status"], "failed": lang_failed, "report": lang_res})
         any_failed = any_failed or lang_failed
 

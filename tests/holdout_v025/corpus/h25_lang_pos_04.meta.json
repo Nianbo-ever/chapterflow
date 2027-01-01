@@ -1,0 +1,1 @@
+{"doc_id":"h25_lang_pos_04","track":"language","label":"pos","genre":"现实","expected_defects":[{"subtype":"unclosed_quote_missing_punct","line_snippet":"许老师把半截粉笔按进木槽里，朝后排轻轻摆了摆手，“先把黑板上的生字抄完"},{"subtype":"missing_subject","line_snippet":"走向了操场。"}]}

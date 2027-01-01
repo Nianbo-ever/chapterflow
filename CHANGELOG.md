@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.2.5] - 2027-01-01
+### Added
+- **`tests/regression_v024/run_regression_v024.py`**：将 v0.2.4 暴露的 32 篇语料改称 `regression_v024`（`tests/holdout_v024/run_holdout_v024.py` 保留为弃用转发壳），纳入 `chapterflow.py eval` 并配置 FPR/FNR 超阈值非零退出。
+- **全新外部隔离 32 篇盲测 `holdout_v025`**（`tests/holdout_v025/run_holdout_v025.py`、`tests/holdout_v025/corpus/`、`docs/audits/v025-frozen-rule-hashes.json`、`docs/audits/v025-blind-holdout-report.json`）：规则哈希锁定于语料创作前，纳入 `chapterflow.py eval`（`--max-fpr 0.50 --max-fnr 0.25`），首次运行诚实触发 `FAIL`（`exit=1`）。
+- **盲评包完整性核验 `--verify-pack` 与反冒充校验**（`tests/golden/run_golden_pipeline.py`）：校验 72 篇 A/B 文件与独立 `mapping` SHA-256 摘要，并硬拒 `ai_`/`bot_`/`llm_`/`agent_` 前缀评分者冒充人工盲评（`REJECTED_NON_HUMAN_RATER`）。
+- **v0.2.5 回归测试**（`tests/unit/test_safety.py` `test_45`–`test_50`）：覆盖 `PermissionSet` 默认 deny 集合、`CHAPTERFLOW_REQUIRE_KEY_FILE=1` 隔离、`sync` 未确认宿主门控与 `未确认提案/` 隔离写入、`alias` 反自我批准、全来源未来隔离/中文数字/平滑比喻/非阻断代词建议、OOD 门禁非零退出与拒绝 AI 冒充评分。
+
+### Changed
+- **中文数字与终局结算对账**（`scripts/lib/reconcile.py`）：解析阿拉伯/中文数量词并屏蔽序数与“一叠/一并”误抓；终局 4 段显式结算数一致时不再因中间差额或跑动小计误报；长复合资源名支持核心尾词回退匹配。
+- **知识越界多词共现**（`scripts/lib/reconcile.py`）：排除 `knows`/`uses_knowledge` 与重叠子串后要求 `>=2` 互不重叠锚点或 `>=4` 字稀有精确短语共现；补全否定不知情表达过滤。
+- **代词风险降级为非阻断建议**（`scripts/lib/language_integrity.py`、`check_chapter.py`、`chapterflow.py`）：`pronoun_distance_risk` / `ambiguous_pronoun_multi_actor` 标为 `ADVISORY`（`blocking_in_strict=False`），严格门禁仅在确定性错误与硬语义候选时阻断；放宽光杆“把”字句扫描至 12 字。
+- **比喻预算按章长平滑**（`scripts/lib/metaphors.py`）：消除 1,929/1,961 字章节 2 处比喻（1.04/1.02 千字）触发 `metaphor_density_high` 与 `budget_allowed=2` 自相矛盾的断崖。
+- **P1 安全加固**：`permissions.py` 将 `permissions_default_deny` 直接装载进 `PermissionSet.denied`（显式 grant 仅解除配置默认 deny，`explicit_denied` 与 `external:publish` 仍绝对胜出）；`state.py` 支持 `CHAPTERFLOW_REQUIRE_KEY_FILE=1` 禁止内联密钥与 env 密钥（POSIX 额外校验不可组/其他用户可读）；`sync_obsidian.py` 对 `--allow-unconfirmed-proposal` 强制 `--unconfirmed-reason` + `CHAPTERFLOW_UNCONFIRMED_SYNC_TOKEN` 并隔离写入 `未确认提案/`；`consistency.py` 增加 `aliases` 反自我批准（防偷渡污染词/`forbidden_variants`/`candidate`/`retired`）；`context_builder.py` 将未来风险原文隔离扩展至 `ledger` 伏笔/冷却、`summaries` 标题/钩子、`prev_anchor` 标题、`obsidian` 笔记及 `webnovel_assistant`。
+
+### Known Unresolved Issues (Frozen Rules / Pending Human Eval)
+- **`holdout_v025_ood` 门禁诚实 `FAIL`（`exit=1`）**：`logic` (`FPR=0.75`) 与 `entity` (`FPR=0.75`) 超 `0.50` 阈值，原因已定位为 `entity` 单字后缀 `院`/`司` 咬入 `院子`/`司机` 及 `楼下大厅`、`language` 拟声词 `咔哒咔哒`、`logic` 3 条改写事件锚点；按冻结原则留待 v0.2.6 修复。
+- **72 章真实人工盲评尚未由人类作者完成**：状态维持 `UNVERIFIED_PENDING_HUMAN_REVIEW`，禁止冒充人类评分或宣称主观质量已提升。
+
 ## [0.2.4] - 2027-01-01
 ### Added
 - **`tests/regression_v023/run_regression_v023.py`**：将已暴露的 160 篇语料正式改称 `regression_v023`（原 `tests/holdout_v023/run_frozen_holdout_v023.py` 保留为弃用转发壳），纳入 `chapterflow.py eval`，并在任意轨道 `FPR > --max-fpr`（默认 `0.10`）或 `FNR > --max-fnr`（默认 `0.05`）时返回非零退出码。

@@ -608,7 +608,7 @@ def build_context(
     ctx_mode = "standard_memory" if has_std else ("cold_start_prose_only" if all_chapters else "fresh_project_no_context")
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
-    # Quarantine unstructured spoiler-cue raw text in strict write mode (NEVER echo raw spoilers!).
+    # Quarantine unstructured spoiler-cue raw text across ALL context sources in strict write mode!
     unstructured_risks: list[dict[str, Any]] = []
     if mode == "write":
         setting_excerpt, r_set = quarantine_unstructured_future_risks(setting_excerpt, "memory/setting.md")
@@ -616,19 +616,56 @@ def build_context(
         clean_led, r_led = quarantine_unstructured_future_risks(ledger_info.get("character_status", ""), "memory/ledger.md")
         ledger_info["character_status"] = clean_led
         unstructured_risks.extend(r_led)
+        clean_cd: list[str] = []
+        for idx_cd, cl in enumerate(ledger_info.get("cooldown_lines", [])):
+            c_txt, r_cd = quarantine_unstructured_future_risks(cl, f"ledger:cooldown:{idx_cd}")
+            if c_txt:
+                clean_cd.append(c_txt)
+            unstructured_risks.extend(r_cd)
+        ledger_info["cooldown_lines"] = clean_cd
+        clean_fs_alerts: list[dict[str, Any]] = []
+        for fa in ledger_info.get("foreshadowing_alerts", []):
+            fa_copy = dict(fa)
+            c_cont, r_fc = quarantine_unstructured_future_risks(str(fa_copy.get("content") or ""), f"ledger:fs:{fa_copy.get('id')}")
+            fa_copy["content"] = c_cont
+            c_win, r_fw = quarantine_unstructured_future_risks(str(fa_copy.get("window") or ""), f"ledger:fs_win:{fa_copy.get('id')}")
+            fa_copy["window"] = c_win
+            unstructured_risks.extend(r_fc + r_fw)
+            clean_fs_alerts.append(fa_copy)
+        ledger_info["foreshadowing_alerts"] = clean_fs_alerts
         if prev_anchor:
+            clean_anc_t, r_at = quarantine_unstructured_future_risks(prev_anchor.get("title", ""), "prev_anchor_title")
+            prev_anchor["title"] = clean_anc_t
             clean_anc, r_anc = quarantine_unstructured_future_risks(prev_anchor.get("tail_text", ""), "prev_anchor")
             prev_anchor["tail_text"] = clean_anc
             clean_lp, _ = quarantine_unstructured_future_risks(prev_anchor.get("last_paragraph", ""), "prev_anchor_last")
             prev_anchor["last_paragraph"] = clean_lp
-            unstructured_risks.extend(r_anc)
+            unstructured_risks.extend(r_at + r_anc)
         for rs in recent_summaries:
+            clean_sh, r_sh = quarantine_unstructured_future_risks(rs.get("header", ""), f"summaries_hdr:ch{rs.get('chapter')}")
+            rs["header"] = clean_sh
             clean_sb, r_sb = quarantine_unstructured_future_risks(rs.get("body", ""), f"summaries:ch{rs.get('chapter')}")
             rs["body"] = clean_sb
-            unstructured_risks.extend(r_sb)
+            clean_hn, r_hn = quarantine_unstructured_future_risks(rs.get("hook_note", ""), f"summaries_hook:ch{rs.get('chapter')}")
+            rs["hook_note"] = clean_hn
+            unstructured_risks.extend(r_sh + r_sb + r_hn)
         if unconfirmed_draft_note:
             unconfirmed_draft_note, r_ud = quarantine_unstructured_future_risks(unconfirmed_draft_note, "unconfirmed_prev_draft_note")
             unstructured_risks.extend(r_ud)
+        if obsidian_info:
+            for n in obsidian_info.get("notes", []):
+                clean_ex, r_ox = quarantine_unstructured_future_risks(str(n.get("excerpt") or ""), f"obsidian:{n.get('file')}")
+                n["excerpt"] = clean_ex
+                unstructured_risks.extend(r_ox)
+            wna = obsidian_info.get("webnovel_assistant")
+            if isinstance(wna, dict):
+                for fa in wna.get("foreshadowing_alerts", []):
+                    fa["title"], r1 = quarantine_unstructured_future_risks(str(fa.get("title") or ""), "wna:fs_title")
+                    fa["description"], r2 = quarantine_unstructured_future_risks(str(fa.get("description") or ""), "wna:fs_desc")
+                    unstructured_risks.extend(r1 + r2)
+                for tn in wna.get("timeline_nodes", []):
+                    tn["title"], r3 = quarantine_unstructured_future_risks(str(tn.get("title") or ""), "wna:tl_title")
+                    unstructured_risks.extend(r3)
         redacted_future_lines += sum(1 for rk in unstructured_risks if rk.get("quarantined"))
 
     packet: dict[str, Any] = {
