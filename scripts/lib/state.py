@@ -106,10 +106,11 @@ def _resolve_approval_secret(approval_key: str | None, *, project_root: Path | N
 
     mode = "explicit_arg"
     key = ""
-    require_key_file = os.environ.get("CHAPTERFLOW_REQUIRE_KEY_FILE", "").strip() == "1"
+    # v0.2.7: CHAPTERFLOW_REQUIRE_KEY_FILE defaults ON ("1"); only explicit "0" opts out.
+    require_key_file = os.environ.get("CHAPTERFLOW_REQUIRE_KEY_FILE", "1").strip() != "0"
     if approval_key is not None:
         if require_key_file:
-            raise InvalidStateTransitionError("CHAPTERFLOW_REQUIRE_KEY_FILE=1 forbids inline approval_key argument")
+            raise InvalidStateTransitionError("CHAPTERFLOW_REQUIRE_KEY_FILE is ON by default and forbids inline approval_key argument")
         key = approval_key.strip()
         mode = "explicit_arg"
     else:
@@ -135,16 +136,16 @@ def _resolve_approval_secret(approval_key: str | None, *, project_root: Path | N
         else:
             if require_key_file:
                 raise InvalidStateTransitionError(
-                    "CHAPTERFLOW_REQUIRE_KEY_FILE=1 requires isolated CHAPTERFLOW_APPROVAL_KEY_FILE"
+                    "CHAPTERFLOW_REQUIRE_KEY_FILE is ON by default and requires isolated CHAPTERFLOW_APPROVAL_KEY_FILE"
                 )
             key = os.environ.get("CHAPTERFLOW_APPROVAL_SECRET", "").strip()
             mode = "env"
 
-    if len(key) < 8:
+    if len(key) < 24:
         raise InvalidStateTransitionError(
-            "host approval binding secret required (>=8 chars via CHAPTERFLOW_APPROVAL_KEY_FILE, CHAPTERFLOW_APPROVAL_SECRET, or approval_key)"
+            "host approval binding secret required (>=24 chars via isolated CHAPTERFLOW_APPROVAL_KEY_FILE)"
         )
-    if key.lower() in WEAK_APPROVAL_KEYS or len(set(key)) < 4:
+    if key.lower() in WEAK_APPROVAL_KEYS or len(set(key)) < 6:
         raise InvalidStateTransitionError("host approval secret rejected: weak or low-entropy placeholder key")
     return key, mode
 

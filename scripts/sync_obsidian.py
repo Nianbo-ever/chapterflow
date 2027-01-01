@@ -111,18 +111,25 @@ def main() -> int:
         validate_chapter_num(ch_num)
 
         if args.allow_unconfirmed_proposal:
-            # P1 host gate: unconfirmed sync requires explicit reason + host authorization token,
+            # P1 host gate: unconfirmed sync requires explicit reason + exact host token match
+            # (`hmac.compare_digest` against CHAPTERFLOW_EXPECTED_SYNC_TOKEN >= 16 chars, NOT just length!),
             # and writes strictly to segregated `未确认提案/` quarantine notes (NEVER main asset notes!).
+            import hmac as _hmac
             import os as _os
             reason = (args.unconfirmed_reason or "").strip()
             if not reason:
                 raise InvalidStateTransitionError(
                     "unconfirmed proposal sync requires non-empty --unconfirmed-reason"
                 )
+            expected_tok = _os.environ.get("CHAPTERFLOW_EXPECTED_SYNC_TOKEN", "").strip()
             host_tok = _os.environ.get("CHAPTERFLOW_UNCONFIRMED_SYNC_TOKEN", "").strip()
-            if len(host_tok) < 8:
+            if len(expected_tok) < 16:
                 raise InvalidStateTransitionError(
-                    "unconfirmed proposal sync requires host gate token CHAPTERFLOW_UNCONFIRMED_SYNC_TOKEN (>=8 chars)"
+                    "unconfirmed proposal sync requires host-configured CHAPTERFLOW_EXPECTED_SYNC_TOKEN (>=16 chars)"
+                )
+            if not host_tok or not _hmac.compare_digest(host_tok, expected_tok):
+                raise InvalidStateTransitionError(
+                    "unconfirmed proposal sync token rejected: CHAPTERFLOW_UNCONFIRMED_SYNC_TOKEN does not match CHAPTERFLOW_EXPECTED_SYNC_TOKEN"
                 )
             pkt_path = ensure_within_base(Path(args.packet), project_root, reject_symlinks=True) if args.packet else None
             ev_path = ensure_within_base(Path(args.evidence), project_root, reject_symlinks=True) if args.evidence else None

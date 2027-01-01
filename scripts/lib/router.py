@@ -67,11 +67,11 @@ DOUBLE_NEG_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(?:不是|并非|并不是)\s*(?:不能|不要|不)\s*(回写|写入|同步)"), r"可以\1"),
 ]
 
-NEGATED_WRITE_BODY_RE = re.compile(r"(?:先别|不要|别|暂不|暂勿|禁止|不用|先不)\s*(?:写正文|出正文|写第\s*\d+\s*章|生成正文|动笔)")
+NEGATED_WRITE_BODY_RE = re.compile(r"(?:先别|不要|别|暂不|暂勿|禁止|不用|先不)\s*(?:写正文|出正文|写第\s*\d+\s*章|生成正文|写草稿|动笔|写入(?!正式记忆|canon|记忆库|obsidian)|写(?!入?(?:正式记忆|canon|记忆库|obsidian)))", re.IGNORECASE)
 AFFIRM_DRAFT_WRITE_RE = re.compile(r"(?:但|改为|改用|可以|允许|帮我|请)?\s*(?:写草稿|写正文|出正文|写入草稿|生成草稿)")
 NEGATED_OBSIDIAN_READ_RE = re.compile(r"(?:不要|别|禁止|暂不|不用|绝不|不许|不)\s*(?:读|读取|访问|查|检索|看|碰).{0,8}obsidian|obsidian.{0,6}(?:不要读|别读|不读|禁止读|禁止读取)", re.IGNORECASE)
 AFFIRM_OBSIDIAN_READ_RE = re.compile(r"(?:但|改为|可以|允许)\s*(?:读|读取|访问|查).{0,8}obsidian", re.IGNORECASE)
-NEGATED_OBSIDIAN_WRITE_RE = re.compile(r"(?:不要|别|禁止|暂不|不用|绝不|不许|不)\s*(?:回写|写入|同步|沉淀).{0,10}obsidian|obsidian.{0,6}(?:只读|不写入|别回写|不要回写)", re.IGNORECASE)
+NEGATED_OBSIDIAN_WRITE_RE = re.compile(r"(?:不要|别|禁止|暂不|不用|绝不|不许|不)\s*(?:回写|写入|同步|沉淀).{0,10}obsidian|obsidian.{0,6}(?:只读|不写入|别回写|不要回写)|(?:不要|别|禁止|暂不|不用|绝不|不许|不)\s*(?:回写|同步)", re.IGNORECASE)
 AFFIRM_OBSIDIAN_WRITE_RE = re.compile(r"(?:但|改为|可以|允许)\s*(?:回写|写入|同步).{0,8}obsidian", re.IGNORECASE)
 NEGATED_PROMOTE_RE = re.compile(r"(?:不要|别|禁止|暂不|不用|绝不|不许|先不)\s*(?:定稿|转正|入库|promote|晋升|覆盖\s*canon|写入正式记忆)", re.IGNORECASE)
 CONCEIVE_HINT_RE = re.compile(
@@ -464,6 +464,19 @@ def parse_request(text: str) -> dict[str, Any]:
     dl_m = DESLOP_LEVEL_RE.search(raw)
     deslop_level = dl_m.group(1).upper() if dl_m else ("L2" if mode == "deslop" else None)
 
+    explicit_denied: list[str] = []
+    if negate_write_body and not affirm_draft_override:
+        explicit_denied.append("draft:write")
+    if negate_obs_read and not affirm_obs_read:
+        explicit_denied.append("context:obsidian:read")
+    if negate_obs_write and not affirm_obs_write:
+        explicit_denied.append("obsidian:write")
+    if negate_promote:
+        explicit_denied.extend(["chapter:promote", "project:memory:write"])
+    elif negate_canon_memory:
+        explicit_denied.append("project:memory:write")
+    explicit_denied = sorted(set(explicit_denied))
+
     task = {
         "deliverable": deliverable,
         "source": source,
@@ -486,6 +499,7 @@ def parse_request(text: str) -> dict[str, Any]:
         "reason": "matched ChapterFlow trigger scope (advisory routing only; permissions NOT granted)",
         "task": task,
         "suggested_permissions": sorted(suggested),
+        "explicit_denied": explicit_denied,
         "authorization_status": "NOT_GRANTED_ADVISORY_ONLY",
         "negations_detected": {
             "no_write_body": negate_write_body,
@@ -495,3 +509,10 @@ def parse_request(text: str) -> dict[str, Any]:
             "no_canon_memory": negate_canon_memory,
         },
     }
+
+
+def build_permissions_from_route(route_result: dict[str, Any], *, extra_grants: tuple[str, ...] | list[str] = ()) -> Any:
+    """Bind router `explicit_denied` directly into a runtime PermissionSet (deny-wins)."""
+    from .permissions import PermissionSet
+    denied = list(route_result.get("explicit_denied") or [])
+    return PermissionSet.from_grants(extra_grants, denied_scopes=denied)

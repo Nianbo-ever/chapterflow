@@ -8,7 +8,11 @@
 2. **反派计划卡**（[templates/antagonist-plan.md](../templates/antagonist-plan.md)）：明确目标、资源、底线、失败条件与每步算计；主角破局只能打在计划漏洞上。
 3. **信息表**（[templates/information-ledger.md](../templates/information-ledger.md)）：明确谁知道什么、何时知道、读者知道什么；严格遵守 **“每章只揭 1 谜、留 2 谜”**。
 
-> 若缺少以上任意一份文件，**立即停止执笔并退回 `modes/plan.md` 补全**，严禁边写边编。
+> 若缺少以上任意一份文件，或 `python <SKILL_DIR>/scripts/check_logic_tables.py <章目录>` 返回非零（`exit=1`），**立即硬停并退回 `modes/plan.md` 补全**，严禁边写边编。
+
+## AI 内容标注与原创自检（落盘必填）
+- **AI 辅助标注**：草稿文件头部元数据（或同目录交付记录）必须注明 `ai_assisted: true`、`workflow_version: v0.2.7` 及是否经独立 Agent 五问审稿，方便作者在发布平台如实申报。
+- **原创自检**：执笔完成后自检三项——① 未照搬任何公开数据集原文/译文；② 未复用 `config/example_pollution_blocklist.json` 中的禁用示例人名/道具/桥段；③ 未直接复制对照样本或旧作家标志台词。
 
 ## 执笔铁律（顺序不可倒置）
 1. **动作有动机（ATOMIC `xIntent / xNeed`）**：每个动作与提问必须服务于当下利益、生存或情绪压力；**禁止无关寒暄或凑字提问**（如外卖员问保安贵姓）。

@@ -475,9 +475,12 @@ class TestSafetyFoundation(unittest.TestCase):
         from lib.state import InvalidStateTransitionError, save_chapter_state
         from lib.writer_packet import build_writer_packet
 
-        host_secret = "unit_test_host_secret_v023_key"
-        env = dict(os.environ, CHAPTERFLOW_APPROVAL_SECRET=host_secret)
+        host_secret = "unit_test_host_secret_v027_key_32!"
+        env = dict(os.environ, CHAPTERFLOW_APPROVAL_SECRET=host_secret, CHAPTERFLOW_REQUIRE_KEY_FILE="0")
+        old_req_21 = os.environ.get("CHAPTERFLOW_REQUIRE_KEY_FILE")
+        os.environ["CHAPTERFLOW_REQUIRE_KEY_FILE"] = "0"
         perms_full = PermissionSet.from_grants(["draft:write", "chapter:promote", "project:memory:write"])
+        self.addCleanup(lambda: os.environ.pop("CHAPTERFLOW_REQUIRE_KEY_FILE", None) if old_req_21 is None else os.environ.__setitem__("CHAPTERFLOW_REQUIRE_KEY_FILE", old_req_21))
 
         with tempfile.TemporaryDirectory() as td:
             proj = Path(td) / "proj"
@@ -922,27 +925,35 @@ class TestSafetyFoundation(unittest.TestCase):
             )
             pkt_f = proj / "drafts" / "pkt.json"
             pkt_f.write_text(json.dumps(pkt, ensure_ascii=False) + "\n", encoding="utf-8")
-            for st in ("idea", "outlined", "brief_ready", "drafting", "draft_ready", "in_review"):
-                save_chapter_state(proj, chapter_number=1, new_status=st, draft_path=ch if "draft" in st or st == "in_review" else None, packet_path=pkt_f if st == "brief_ready" else None, permissions=perms, approval_key=key)
-            save_chapter_state(proj, chapter_number=1, new_status="approved", draft_path=ch, packet_path=pkt_f, evidence_path=ev, approver="author", review_evidence="ev_ok", permissions=perms, approval_key=key)
+            old_req = os.environ.get("CHAPTERFLOW_REQUIRE_KEY_FILE")
+            os.environ["CHAPTERFLOW_REQUIRE_KEY_FILE"] = "0"
+            try:
+                for st in ("idea", "outlined", "brief_ready", "drafting", "draft_ready", "in_review"):
+                    save_chapter_state(proj, chapter_number=1, new_status=st, draft_path=ch if "draft" in st or st == "in_review" else None, packet_path=pkt_f if st == "brief_ready" else None, permissions=perms, approval_key=key)
+                save_chapter_state(proj, chapter_number=1, new_status="approved", draft_path=ch, packet_path=pkt_f, evidence_path=ev, approver="author", review_evidence="ev_ok", permissions=perms, approval_key=key)
 
-            # Wrong secret MUST fail HMAC check!
-            with self.assertRaises(InvalidStateTransitionError):
-                verify_approved_chapter(proj, 1, ch, packet_path=pkt_f, evidence_path=ev, approval_key="wrong_secret_99999")
+                # Wrong secret MUST fail HMAC check!
+                with self.assertRaises(InvalidStateTransitionError):
+                    verify_approved_chapter(proj, 1, ch, packet_path=pkt_f, evidence_path=ev, approval_key="wrong_secret_99999_extra_long!")
 
-            # Tamper evidence file -> MUST fail!
-            ev.write_text('{"ok":false}\n', encoding="utf-8")
-            with self.assertRaises(InvalidStateTransitionError):
-                verify_approved_chapter(proj, 1, ch, packet_path=pkt_f, evidence_path=ev, approval_key=key)
-            ev.write_text('{"ok":true}\n', encoding="utf-8")
+                # Tamper evidence file -> MUST fail!
+                ev.write_text('{"ok":false}\n', encoding="utf-8")
+                with self.assertRaises(InvalidStateTransitionError):
+                    verify_approved_chapter(proj, 1, ch, packet_path=pkt_f, evidence_path=ev, approval_key=key)
+                ev.write_text('{"ok":true}\n', encoding="utf-8")
 
-            # Tamper promote_count / history -> MUST fail!
-            sp = state_file_path(proj, 1)
-            raw_st = json.loads(sp.read_text(encoding="utf-8"))
-            raw_st["promote_count"] = 9
-            sp.write_text(json.dumps(raw_st, ensure_ascii=False), encoding="utf-8")
-            with self.assertRaises(InvalidStateTransitionError):
-                verify_approved_chapter(proj, 1, ch, packet_path=pkt_f, evidence_path=ev, approval_key=key)
+                # Tamper promote_count / history -> MUST fail!
+                sp = state_file_path(proj, 1)
+                raw_st = json.loads(sp.read_text(encoding="utf-8"))
+                raw_st["promote_count"] = 9
+                sp.write_text(json.dumps(raw_st, ensure_ascii=False), encoding="utf-8")
+                with self.assertRaises(InvalidStateTransitionError):
+                    verify_approved_chapter(proj, 1, ch, packet_path=pkt_f, evidence_path=ev, approval_key=key)
+            finally:
+                if old_req is None:
+                    os.environ.pop("CHAPTERFLOW_REQUIRE_KEY_FILE", None)
+                else:
+                    os.environ["CHAPTERFLOW_REQUIRE_KEY_FILE"] = old_req
 
     def test_33_permission_deny_wins_minimal_defaults_and_no_none_autogrant(self) -> None:
         from lib.obsidian import prepare_auto_asset_upsert
@@ -1258,8 +1269,8 @@ class TestSafetyFoundation(unittest.TestCase):
                 os.environ["CHAPTERFLOW_APPROVAL_KEY_FILE"] = str(bad_kf)
                 with self.assertRaises(InvalidStateTransitionError):
                     save_chapter_state(proj, chapter_number=1, new_status="approved", draft_path=ch, packet_path=pkt, evidence_path=ev, approver="ed", review_evidence="ev.json", permissions=perms)
-                # External key file outside project & skill succeeds!
-                ext_kf = d / "host_approval.key"; ext_kf.write_text("StrongHostKey-9843-XYZ!\n", encoding="utf-8")
+                # External key file (>=24 chars) outside project & skill succeeds!
+                ext_kf = d / "host_approval.key"; ext_kf.write_text("StrongHostKey-9843-XYZ-v027-SECURE!\n", encoding="utf-8")
                 os.environ["CHAPTERFLOW_APPROVAL_KEY_FILE"] = str(ext_kf)
                 st_rec = save_chapter_state(proj, chapter_number=1, new_status="approved", draft_path=ch, packet_path=pkt, evidence_path=ev, approver="ed", review_evidence="ev.json", permissions=perms)
                 self.assertEqual(st_rec["host_approval_binding"]["mode"], "key_file")
@@ -1357,8 +1368,8 @@ class TestSafetyFoundation(unittest.TestCase):
                 # Inline approval_key MUST be refused under CHAPTERFLOW_REQUIRE_KEY_FILE=1!
                 with self.assertRaises(InvalidStateTransitionError):
                     save_chapter_state(proj, chapter_number=1, new_status="approved", draft_path=ch, packet_path=pkt, evidence_path=ev, approver="ed", review_evidence="ev.json", permissions=perms, approval_key="StrongInlineKey-9988!")
-                # External key file works!
-                ext_kf = d / "isolated.key"; ext_kf.write_text("StrongIsolatedKey-9988!\n", encoding="utf-8")
+                # External key file (>=24 chars) works!
+                ext_kf = d / "isolated.key"; ext_kf.write_text("StrongIsolatedKey-9988-v027-SECURE!\n", encoding="utf-8")
                 os.environ["CHAPTERFLOW_APPROVAL_KEY_FILE"] = str(ext_kf)
                 rec = save_chapter_state(proj, chapter_number=1, new_status="approved", draft_path=ch, packet_path=pkt, evidence_path=ev, approver="ed", review_evidence="ev.json", permissions=perms)
                 self.assertEqual(rec["host_approval_binding"]["mode"], "key_file")
@@ -1382,13 +1393,18 @@ class TestSafetyFoundation(unittest.TestCase):
             p1 = subprocess.run([sys.executable, str(SCRIPTS_DIR / "sync_obsidian.py"), str(proj), str(ch), "--obsidian-vault", str(vault), "--allow-obsidian-write", "--allow-unconfirmed-proposal", "--json"], capture_output=True, text=True, encoding="utf-8")
             self.assertNotEqual(p1.returncode, 0)
             self.assertIn("unconfirmed-reason", p1.stdout + p1.stderr)
-            # Reason without host token MUST fail!
-            env_no_tok = {k: v for k, v in os.environ.items() if k != "CHAPTERFLOW_UNCONFIRMED_SYNC_TOKEN"}
+            # Reason without expected token configured MUST fail!
+            env_no_tok = {k: v for k, v in os.environ.items() if k not in {"CHAPTERFLOW_UNCONFIRMED_SYNC_TOKEN", "CHAPTERFLOW_EXPECTED_SYNC_TOKEN"}}
             p2 = subprocess.run([sys.executable, str(SCRIPTS_DIR / "sync_obsidian.py"), str(proj), str(ch), "--obsidian-vault", str(vault), "--allow-obsidian-write", "--allow-unconfirmed-proposal", "--unconfirmed-reason", "临时备份待审", "--json"], env=env_no_tok, capture_output=True, text=True, encoding="utf-8")
             self.assertNotEqual(p2.returncode, 0)
-            self.assertIn("CHAPTERFLOW_UNCONFIRMED_SYNC_TOKEN", p2.stdout + p2.stderr)
-            # With reason + host token, writes strictly to segregated 未确认提案/ folder!
-            env_tok = dict(env_no_tok, CHAPTERFLOW_UNCONFIRMED_SYNC_TOKEN="HostGateToken-4455")
+            self.assertIn("CHAPTERFLOW_EXPECTED_SYNC_TOKEN", p2.stdout + p2.stderr)
+            # Wrong token (even long!) MUST fail!
+            env_bad = dict(env_no_tok, CHAPTERFLOW_EXPECTED_SYNC_TOKEN="RealHostGateToken-4455-OK!", CHAPTERFLOW_UNCONFIRMED_SYNC_TOKEN="WrongLongToken-9999-NOPE!")
+            p_bad = subprocess.run([sys.executable, str(SCRIPTS_DIR / "sync_obsidian.py"), str(proj), str(ch), "--obsidian-vault", str(vault), "--allow-obsidian-write", "--allow-unconfirmed-proposal", "--unconfirmed-reason", "临时备份待审", "--json"], env=env_bad, capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(p_bad.returncode, 0)
+            self.assertIn("does not match", p_bad.stdout + p_bad.stderr)
+            # With reason + EXACT matching host token, writes strictly to segregated 未确认提案/ folder!
+            env_tok = dict(env_no_tok, CHAPTERFLOW_EXPECTED_SYNC_TOKEN="RealHostGateToken-4455-OK!", CHAPTERFLOW_UNCONFIRMED_SYNC_TOKEN="RealHostGateToken-4455-OK!")
             p3 = subprocess.run([sys.executable, str(SCRIPTS_DIR / "sync_obsidian.py"), str(proj), str(ch), "--obsidian-vault", str(vault), "--allow-obsidian-write", "--allow-unconfirmed-proposal", "--unconfirmed-reason", "临时备份待审", "--json"], env=env_tok, capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(p3.returncode, 0, p3.stdout + p3.stderr)
             self.assertFalse((vault / "ChapterFlow自动资产" / "钩子与断章库.md").exists())
@@ -1467,6 +1483,109 @@ class TestSafetyFoundation(unittest.TestCase):
             p_ai = subprocess.run([sys.executable, str(SKILL_DIR / "tests" / "golden" / "run_golden_pipeline.py"), "--summarize-scores", str(cp), "--mapping", str(mp)], capture_output=True, text=True, encoding="utf-8")
             self.assertNotEqual(p_ai.returncode, 0)
             self.assertEqual(json.loads(p_ai.stdout)["status"], "REJECTED_NON_HUMAN_RATER")
+
+    def test_51_permissions_three_source_anti_drift(self) -> None:
+        cfg = json.loads((SKILL_DIR / "config" / "defaults.json").read_text(encoding="utf-8"))
+        allow = set(cfg["permissions_default_allow"])
+        deny = set(cfg["permissions_default_deny"])
+        self.assertEqual(allow, {"context:chat", "context:project:read", "project:memory:propose"})
+        self.assertIn("draft:write", deny)
+        perm_md = (SKILL_DIR / "references" / "permissions.md").read_text(encoding="utf-8")
+        skill_md = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+        for s in allow:
+            self.assertIn(s, perm_md)
+            self.assertIn(s, skill_md)
+        for s in deny:
+            self.assertIn(s, perm_md)
+            self.assertIn(s, skill_md)
+        self.assertIn("`draft:write` | **默认关闭**", perm_md)
+
+    def test_52_router_explicit_denied_blocks_runtime_writes(self) -> None:
+        from lib.router import build_permissions_from_route, parse_request
+        r = parse_request("按番茄节奏构思第3章，不要写正文，不要同步，不要定稿，不要读 Obsidian")
+        self.assertIn("draft:write", r["explicit_denied"])
+        self.assertIn("obsidian:write", r["explicit_denied"])
+        self.assertIn("chapter:promote", r["explicit_denied"])
+        self.assertIn("context:obsidian:read", r["explicit_denied"])
+        with self.assertRaises(ScopeDeniedError):
+            build_permissions_from_route(r, extra_grants=["draft:write"])
+        with self.assertRaises(ScopeDeniedError):
+            build_permissions_from_route(r, extra_grants=["obsidian:write"])
+
+    def test_53_require_key_file_default_on_and_min_len_24(self) -> None:
+        from lib.state import InvalidStateTransitionError, save_chapter_state
+        from lib.writer_packet import compute_canonical_sha256
+        old_req = os.environ.pop("CHAPTERFLOW_REQUIRE_KEY_FILE", None)
+        old_kf = os.environ.pop("CHAPTERFLOW_APPROVAL_KEY_FILE", None)
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                d = Path(td)
+                proj = d / "proj"; (proj / "drafts").mkdir(parents=True)
+                ch = proj / "drafts" / "ch01.md"; ch.write_text("# 第1章\n正文。\n", encoding="utf-8")
+                ev = proj / "drafts" / "ev.json"; ev.write_text('{"ok":true}\n', encoding="utf-8")
+                pkt = proj / "drafts" / "pkt.json"
+                raw_pkt = {"schema_version": "2.2.0", "chapter_number": 1}
+                raw_pkt["packet_hash"] = compute_canonical_sha256(raw_pkt)
+                pkt.write_text(json.dumps(raw_pkt), encoding="utf-8")
+                perms = PermissionSet.from_grants(["draft:write"])
+                for st in ("idea", "outlined", "brief_ready", "drafting", "draft_ready", "in_review"):
+                    save_chapter_state(proj, chapter_number=1, new_status=st, draft_path=ch if "draft" in st else None, packet_path=pkt if st == "brief_ready" else None, permissions=perms)
+                # Default ON refuses inline key!
+                with self.assertRaises(InvalidStateTransitionError):
+                    save_chapter_state(proj, chapter_number=1, new_status="approved", draft_path=ch, packet_path=pkt, evidence_path=ev, approver="ed", review_evidence="ev.json", permissions=perms, approval_key="A" * 10 + "bcdefghijklmnop12345")
+                # Short key file (<24 chars) refused!
+                short_kf = d / "short.key"; short_kf.write_text("ShortKey-123456!\n", encoding="utf-8")
+                os.environ["CHAPTERFLOW_APPROVAL_KEY_FILE"] = str(short_kf)
+                with self.assertRaises(InvalidStateTransitionError):
+                    save_chapter_state(proj, chapter_number=1, new_status="approved", draft_path=ch, packet_path=pkt, evidence_path=ev, approver="ed", review_evidence="ev.json", permissions=perms)
+                # >=24 char external key file passes!
+                long_kf = d / "long.key"; long_kf.write_text("ValidLongHostKey-9843-XYZ-v027-SECURE!\n", encoding="utf-8")
+                os.environ["CHAPTERFLOW_APPROVAL_KEY_FILE"] = str(long_kf)
+                rec = save_chapter_state(proj, chapter_number=1, new_status="approved", draft_path=ch, packet_path=pkt, evidence_path=ev, approver="ed", review_evidence="ev.json", permissions=perms)
+                self.assertEqual(rec["status"], "approved")
+        finally:
+            if old_req is not None:
+                os.environ["CHAPTERFLOW_REQUIRE_KEY_FILE"] = old_req
+            if old_kf is not None:
+                os.environ["CHAPTERFLOW_APPROVAL_KEY_FILE"] = old_kf
+            else:
+                os.environ.pop("CHAPTERFLOW_APPROVAL_KEY_FILE", None)
+
+    def test_54_check_logic_tables_hard_gate(self) -> None:
+        # Blank templates MUST fail exit=1
+        p_tpl = subprocess.run([sys.executable, str(SCRIPTS_DIR / "check_logic_tables.py"), str(SKILL_DIR / "templates"), "--json"], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(p_tpl.returncode, exit_codes.CHECK_FAILED)
+        # Missing 1 of 6 beat fields MUST fail exit=1
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "antagonist-plan.md").write_text("# 反派计划卡\n- 目标：夺取钥匙\n- 资源：两名跟班与铁门\n- 底线：不留下录像\n- 失败条件：监控拍到正脸\n- 每步算计：先骗开门再夺物\n", encoding="utf-8")
+            (d / "information-ledger.md").write_text("# 信息表\n| 线索 | 谁知道 | 何时知道 | 读者知道 |\n|---|---|---|---|\n| 红漆 | 主角 | 拍2 | 是 |\n| 假单 | 反派 | 拍1 | 否 |\n\n揭 1 谜，留 2 谜。\n", encoding="utf-8")
+            good_beat = "# 节拍表\n情绪曲线：压抑 → 侥幸 → 恐惧/爆发 → 钩子\n### 拍 1\n- 目标：核验门锁\n- 动机：避免误入埋伏\n- 知识边界：不知门后人数\n- 对方反制：门外催促施压\n- 代价：放弃加价奖\n- 状态变化：免罚归零\n### 拍 2\n- 目标：识破伪装\n- 动机：核对工牌\n- 知识边界：只看得到反光\n- 对方反制：抬手遮牌\n- 代价：手电耗电\n- 状态变化：识破假护士\n### 拍 3\n- 目标：守住防线\n- 动机：熬到闭锁\n- 知识边界：不知主管权限来源\n- 对方反制：假绿灯吓唬\n- 代价：掌心出血\n- 状态变化：拿住纸条证据\n"
+            (d / "beat-sheet.md").write_text(good_beat, encoding="utf-8")
+            p_ok = subprocess.run([sys.executable, str(SCRIPTS_DIR / "check_logic_tables.py"), str(d), "--json"], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(p_ok.returncode, exit_codes.OK, p_ok.stdout)
+            bad_beat = good_beat.replace("- 代价：手电耗电\n", "")
+            (d / "beat-sheet.md").write_text(bad_beat, encoding="utf-8")
+            p_bad = subprocess.run([sys.executable, str(SCRIPTS_DIR / "check_logic_tables.py"), str(d), "--json"], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(p_bad.returncode, exit_codes.CHECK_FAILED)
+            # chapterflow.py check --tables-dir hard-stops before check
+            dr = d / "draft.md"; dr.write_text("# 第1章\n正文。\n", encoding="utf-8")
+            p_cli = subprocess.run([sys.executable, str(SCRIPTS_DIR / "chapterflow.py"), "check", str(dr), "--tables-dir", str(d), "--json"], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(p_cli.returncode, exit_codes.CHECK_FAILED)
+
+    def test_55_drill_bank_balance_and_proactive_samples(self) -> None:
+        p = subprocess.run([sys.executable, str(SCRIPTS_DIR / "draw_logic_drills.py"), "--stats"], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(p.returncode, 0)
+        st = json.loads(p.stdout)
+        self.assertEqual(st["total_questions"], 60)
+        self.assertEqual(st["option_counts"], {"3": 60})
+        self.assertGreaterEqual(st["genre_count"], 6)
+        for k in ("A", "B", "C"):
+            self.assertGreaterEqual(st["answer_pct"][k], 25.0)
+            self.assertLessEqual(st["answer_pct"][k], 40.0)
+        self.assertLessEqual(st["uniform_random_guess_pct"], 40.0)
+        self.assertLessEqual(st["max_constant_guess_pct"], 40.0)
+        self.assertGreaterEqual(st["proactive_counter_move_samples"], 16)
 
 
 if __name__ == "__main__":

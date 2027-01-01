@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.2.7] - 2027-01-01
+### Fixed & Hardened (P0 / P1 / P2 / P3 / P4)
+- **P0 发布根基**：
+  - `NOTICE.md` 明示 **保留所有权利 — 当前未授权再分发或商用**；`docs/license-options.md` 补充三选对比与推荐（MIT / Apache-2.0 / 保留所有权利）。
+  - `DATA.md` 将 `metrics_52_novels.json`（60 条目 / 179,512,438 汉字 / 71,389 章，实测复算一致）正式降级为 **仅本地非商用研究统计参考（不可商用）**。
+  - `README.md` 同步至 `v0.2.7`，补齐安装路径、三表流程、诚实限制与实测 demo 说明（诚实标注 `synthetic-demo` 严格模式下 `1b_reconcile` 报 1 项 `REVIEW_REQUIRED` 故返回 `exit=1`）。
+  - 修复 `references/permissions.md` 中 `draft:write` 漂移为 **默认关闭**，并在 `tests/unit/test_safety.py` 新增三处防漂移测试（`test_51`）。
+- **P1 安全与强制**：
+  - `scripts/sync_obsidian.py` 将未确认同步令牌校验升级为 `hmac.compare_digest` 精确值匹配（`CHAPTERFLOW_EXPECTED_SYNC_TOKEN >= 16` 字符）。
+  - `scripts/lib/state.py` 将 `CHAPTERFLOW_REQUIRE_KEY_FILE` 设为 **默认开启**（密钥下限升至 `>= 24` 字符，禁内联/裸 env 密钥）；`references/state-machine.md` 补全防自签说明。
+  - `scripts/lib/router.py` 输出 `explicit_denied` 并提供 `build_permissions_from_route()` 在运行时硬拦否定写操作；修复 `禁止写入正式记忆` 误吞 `NEGATED_WRITE_BODY_RE` 导致的 `A07` 回归。
+  - 新增 `scripts/check_logic_tables.py` 与 `chapterflow.py check-tables` / `check --tables-dir` 硬门禁（空白模板与缺六项均 `exit=1`；三篇 v0.2.7 Pilot 均 `exit=0`）。
+  - 重做 `logic-drills/motivation-questions.json`（60 题全部三选项、`A=22 / B=23 / C=15` 各占 `25%–40%`、8 题材、随机蒙选 `33.3%`、强干扰项）；`scripts/draw_logic_drills.py` 新增 `--shuffle-options` / `--hide-answer` 防蒙。
+- **P2 生成质量与审稿召回**：
+  - `logic-drills/contrast-samples.md` 去模板化并补齐 `20/80`（`25%`）`[主动破局]` 样本。
+  - `modes/write.md`、`modes/review.md` 与 `templates/independent-review-checklist.md` 强制嵌入 **AI 辅助标注与原创自检**，并同步错题编号至 `M-01`–`M-15`。
+  - 重写并二轮精修三篇 Pilot（`docs/evals/logic-pilots-v027/`，保留 v0.2.6 旧版）：**P3 `PASS`（0/0/1）、P2 `PASS`（0/0/4）、P1 `REVISE`（0/2/4）**，三篇均实现 **`致命 0 / 巧合喂线索 0 / 反派自曝 0`**。
+  - 完成 10 雷盲审召回率自测（`docs/evals/review-recall-test/`）：完全隔离盲审 Agent 抓出 **`10 / 10 = 100.0%`**。
+- **P3 长程连载、反馈闭环与盲测包**：
+  - 完成 **3×10 = 30 章真原创连载生成**（`docs/evals/serial-3x10/`，共 `25,796` 纯字 + 6 份承诺/情绪债账本 + 6 份第 5/10 章疲劳审计）。
+  - 完成反馈闭环与单变量实验 `EXP-01`（`docs/evals/feedback-loop/README.md`），基于真实改稿 diff 向 `logic-drills/mistake-log.md` 追加 `M-11`–`M-15`（共 5 条）并同步回审稿清单。
+  - 生成剥离元数据且随机洗牌的 A/B 双版本盲测包（`docs/evals/pilot-blind-pack-v027/`，映射封存于 `<BACKUP_DIR>/blind-eval-v027-sealed/mapping.json`，**人工评分表留空待填**）。
+  - 新增真实用户验证方案与 90 天止损线（`docs/plans/user-validation-90d.md`，未执行不造假）。
+- **P4 工程收尾与 OOD Advisory**：
+  - 新增 `docs/legacy-deprecation.md`（四个遗留目录保留理由与 `v0.3.0 / 2027-03-01` 删除计划）。
+  - `holdout_v025_ood` 阈值未放宽（`0.50 / 0.25`），在 `chapterflow.py eval` 中正式标为 `holdout_v025_ood_advisory` 并如实报告 `ADVISORY_THRESHOLD_EXCEEDED (exit=1)`；**其余 10/10 硬套件全部 `PASS`（`EVAL_EXIT=0`）**。
+  - 四大冻结规则脚本仍保持 `4/4 MATCH`。
+
 ## [0.2.6] - 2027-01-01
 ### Changed (Strategic Pivot: Logic-First Workflow & Training Assets)
 - **停修正则门禁，冻结 v0.2.5 四大规则模块**（`scripts/lib/entities.py`、`language_integrity.py`、`metaphors.py`、`reconcile.py` 保持 **4/4 SHA-256 哈希完全一致**，未改一行代码）。

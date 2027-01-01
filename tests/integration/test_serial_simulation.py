@@ -185,30 +185,39 @@ class TestSerialSimulationReal(unittest.TestCase):
                 pkt_file.write_text(json.dumps(pkt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
                 ev_file = proj / "drafts" / f"ch{ch:02d}_review.json"
                 ev_file.write_text(json.dumps({"chapter": ch, "status": "PASS", "sim": True}, ensure_ascii=False) + "\n", encoding="utf-8")
-                sim_key = "sim_host_approval_secret_v023"
-
-                # Strict v0.2.3 HMAC-signed state machine: MUST start at `idea`!
-                promo_perms = PermissionSet.from_grants(["draft:write", "chapter:promote", "project:memory:write"])
-                save_chapter_state(proj, chapter_number=ch, new_status="idea", permissions=promo_perms, approval_key=sim_key)
-                save_chapter_state(proj, chapter_number=ch, new_status="outlined", permissions=promo_perms, approval_key=sim_key)
-                save_chapter_state(proj, chapter_number=ch, new_status="brief_ready", packet_path=pkt_file, permissions=promo_perms, approval_key=sim_key)
-                save_chapter_state(proj, chapter_number=ch, new_status="drafting", permissions=promo_perms, approval_key=sim_key)
-                save_chapter_state(proj, chapter_number=ch, new_status="draft_ready", draft_path=draft_file, permissions=promo_perms, approval_key=sim_key)
-                save_chapter_state(proj, chapter_number=ch, new_status="in_review", draft_path=draft_file, permissions=promo_perms, approval_key=sim_key)
-                save_chapter_state(
-                    proj,
-                    chapter_number=ch,
-                    new_status="approved",
-                    draft_path=draft_file,
-                    packet_path=pkt_file,
-                    evidence_path=ev_file,
-                    approver="test_author",
-                    review_evidence=f"pipeline_sim_gate_pass_ch{ch:02d}",
-                    permissions=promo_perms,
-                    approval_key=sim_key,
-                )
-                verify_approved_chapter(proj, ch, draft_file, packet_path=pkt_file, evidence_path=ev_file, approval_key=sim_key)
-                save_chapter_state(proj, chapter_number=ch, new_status="promoted", draft_path=draft_file, packet_path=pkt_file, permissions=promo_perms, approval_key=sim_key)
+                sim_key = "sim_host_approval_secret_v027_32!"
+                old_req = os.environ.get("CHAPTERFLOW_REQUIRE_KEY_FILE") if "os" in globals() else None
+                import os as _os
+                old_req = _os.environ.get("CHAPTERFLOW_REQUIRE_KEY_FILE")
+                _os.environ["CHAPTERFLOW_REQUIRE_KEY_FILE"] = "0"
+                try:
+                    # Strict HMAC-signed state machine: MUST start at `idea`!
+                    promo_perms = PermissionSet.from_grants(["draft:write", "chapter:promote", "project:memory:write"])
+                    save_chapter_state(proj, chapter_number=ch, new_status="idea", permissions=promo_perms, approval_key=sim_key)
+                    save_chapter_state(proj, chapter_number=ch, new_status="outlined", permissions=promo_perms, approval_key=sim_key)
+                    save_chapter_state(proj, chapter_number=ch, new_status="brief_ready", packet_path=pkt_file, permissions=promo_perms, approval_key=sim_key)
+                    save_chapter_state(proj, chapter_number=ch, new_status="drafting", permissions=promo_perms, approval_key=sim_key)
+                    save_chapter_state(proj, chapter_number=ch, new_status="draft_ready", draft_path=draft_file, permissions=promo_perms, approval_key=sim_key)
+                    save_chapter_state(proj, chapter_number=ch, new_status="in_review", draft_path=draft_file, permissions=promo_perms, approval_key=sim_key)
+                    save_chapter_state(
+                        proj,
+                        chapter_number=ch,
+                        new_status="approved",
+                        draft_path=draft_file,
+                        packet_path=pkt_file,
+                        evidence_path=ev_file,
+                        approver="test_author",
+                        review_evidence=f"pipeline_sim_gate_pass_ch{ch:02d}",
+                        permissions=promo_perms,
+                        approval_key=sim_key,
+                    )
+                    verify_approved_chapter(proj, ch, draft_file, packet_path=pkt_file, evidence_path=ev_file, approval_key=sim_key)
+                    save_chapter_state(proj, chapter_number=ch, new_status="promoted", draft_path=draft_file, packet_path=pkt_file, permissions=promo_perms, approval_key=sim_key)
+                finally:
+                    if old_req is None:
+                        _os.environ.pop("CHAPTERFLOW_REQUIRE_KEY_FILE", None)
+                    else:
+                        _os.environ["CHAPTERFLOW_REQUIRE_KEY_FILE"] = old_req
 
                 # Promote approved new entity into registry for subsequent chapters.
                 if new_ent:
