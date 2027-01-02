@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.3] - 2027-01-02 — 修辞锚点、四项硬伤专项核查、当章兑现、对话去重与四层评测工具化
+- **任务一·修辞锚点**：`craft/write-positive.md` 新增第 12 条「感官锚点与场景内比喻」；`distill/anchors/anchors.json` 扩充 5 条原创修辞类锚点（`ANC-R1..R5`，总计 30 条）；`scripts/lint_prose.py` 新增可扩展套话比喻词表检测 `CLICHE_METAPHOR`（软警告）。
+- **任务二·硬伤专项核查**：`modes/review.md` 新增物理/身份时间线/信息一致/技能迁移四项专项核查清单与固定输出格式，要求 0 硬伤亦须显式声明四项已查。
+- **任务三·当章兑现**：`craft/write-positive.md` 新增第 13 条「当章可见兑现（60%–85% 位置，与章末钩子分别设计）」；`templates/scene-card.md` 升级「当章兑现点」为必填字段；`modes/review.md` 增加未落地软伤门禁。
+- **任务四·对话去重**：`cards/dialogue-voice.md` 增补单一指控不复读与三人以上群像身份标记台词规程；`scripts/lint_prose.py` 新增对话行 4-gram 重叠检测 `DIALOGUE_4GRAM_REPEAT`（带段落定位）。
+- **任务五·四层评测协议与 `scripts/metrics.py`**：新增零依赖 `scripts/metrics.py`（单文件字数/段均/对话占比/Distinct-2/Distinct-3/4-gram 重复率 + 多文件两两重叠率），接入 `chapterflow.py review metrics`；`eval/README.md` 文档化四层评测协议（WebNovelBench 八维权重 + 商业三项 / `metrics.py` / Pairwise 位置交换 / 硬伤底线）并扩展记录表列。
+- **任务六·分叉组合抽样与池扩容**：`templates/branch-constraints.json` 四类各扩至 10 条（共 40 条）并内置 8 组互斥规则；`scripts/branch_constraint.py` 支持 `--combo`（人物+策略+结尾）自动互斥重抽与全部 ID/种子记录。
+- **收尾与验证**：版本号升 `v0.6.3`，三约束重写三稿（`eval_runs/round4_v063/`）全过 `LINT:PASS`、`Distinct-2` 升至 `0.873/0.890/0.900`，全量 **26/26 回归测试通过**（380 文件）。
+
 ## [0.6.2] - 2027-01-02 — 多样性分叉与防电报体质感校准
 - **任务一·场景卡分叉约束池**：新增 `templates/branch-constraints.json`（人物/主角策略/局势/结尾四类 × 6 条 = 24 条）与 `scripts/branch_constraint.py`（支持 `--seed` 复现、`--exclude` 防重、`--inject-scene-card`）；更新 `templates/scene-card.md` 与 `modes/conceive.md`，明确同场景连写多稿必换约束。
 - **任务二·加权随机检索与反套路清单**：`scripts/pattern_index.py` 与 `scripts/assemble_pack.py` 改为置信度加权不放回随机抽样（同场景 5 次实测产出 5 种不同模式卡组合，`--seed` 固定 100% 复现，包头标注抽中卡与权重，支持 `drawn_count` 追踪与 `audit-unused` 审查）；新增 `distill/ANTI_CLICHE.md` 规程并接入 `modes/review.md` 撞车核查。

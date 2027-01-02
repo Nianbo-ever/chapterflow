@@ -248,5 +248,60 @@
     "tone": "cold_grim",
     "source_type": "eval_original",
     "text": "法务主管离开刚满三分钟，沈默刚结清分期的左眼义眼忽然自己亮起蓝屏。一行没有任何来源签名的白字贴着视网膜缓缓浮出：“别信他，芯片原始备份在七号服务器机房。”"
+  },
+  {
+    "id": "ANC-R1",
+    "function": "修辞",
+    "anchor_type": "感官锚点-开篇温差",
+    "emotion_arc": "封闭暖意→寒气侵入",
+    "syntax_features": "具体触感细节 + 日常物件比喻（冰箱抽屉）/ 禁套话",
+    "positioning": "入局",
+    "tone": "cold_grim",
+    "source_type": "eval_original",
+    "text": "防盗门只拉开一道窄缝，楼道里的冷气就贴着脚踝往裤管里钻，像有人在脚边把冰箱的冷冻抽屉抽开了一格。铁门框上那层白霜瞬间化成几道水线，顺着漆皮剥落的凹槽往下淌。"
+  },
+  {
+    "id": "ANC-R2",
+    "function": "修辞",
+    "anchor_type": "感官锚点-呼吸声响",
+    "emotion_arc": "僵持→体能耗尽紧迫",
+    "syntax_features": "场景内物件取材（炭炉风门）/ 听觉代情绪",
+    "positioning": "推进",
+    "tone": "tense_urgent",
+    "source_type": "eval_original",
+    "text": "门外那人靠在墙上缓了三秒，喘气时喉咙里拖着细细的哨音，像屋里炭炉的风门没关严。每吸一口气，那股混着冻蒜和潮棉袄的味儿就往猫眼缝里拱一寸。"
+  },
+  {
+    "id": "ANC-R3",
+    "function": "修辞",
+    "anchor_type": "感官锚点-转折光影",
+    "emotion_arc": "试探→真相骤冷",
+    "syntax_features": "场景内光源与材质对撞（瓷砖与旧账本）/ 短句定格",
+    "positioning": "反转",
+    "tone": "cold_grim",
+    "source_type": "eval_original",
+    "text": "手电筒光束斜劈在潮湿的石灰墙上，把对方半边脸照得泛青，像冷藏柜里翻了肚皮的冻鱼。他伸手接纸条时指节僵直，指甲缝里的黑机油蹭在白纸边上，拖出两道脏印子。"
+  },
+  {
+    "id": "ANC-R4",
+    "function": "修辞",
+    "anchor_type": "感官锚点-兑现落袋",
+    "emotion_arc": "压迫→稳妥反制",
+    "syntax_features": "重量与金属声响锚点 / 日常度量感替代抒情",
+    "positioning": "兑现",
+    "tone": "warm_tender",
+    "source_type": "eval_original",
+    "text": "铁盒盖合拢时咔哒一声脆响，沉甸甸压在掌心，像刚称足分量的铁秤砣。炭炉上那壶水正好顶开壶盖，白汽扑在蒙霜的玻璃窗上，转眼化出一块巴掌大的亮斑。"
+  },
+  {
+    "id": "ANC-R5",
+    "function": "修辞",
+    "anchor_type": "感官锚点-章末警觉",
+    "emotion_arc": "松弛→异响预警",
+    "syntax_features": "细微震动触觉 + 场景内已有器物（玻璃杯水面）",
+    "positioning": "反转",
+    "tone": "tense_urgent",
+    "source_type": "eval_original",
+    "text": "他刚把门栓推死，桌沿那只剩了半口冷茶的搪瓷缸忽然轻轻一震，水面起了一圈极细的纹，像有人在楼板底下拿铁锤试探着敲钉子。三秒后，第二下震动从玄关瓷砖底下传了上来。"
   }
 ]

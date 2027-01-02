@@ -3,7 +3,7 @@ name: chapterflow
 description: 专用于明确点名 ChapterFlow、番茄/起点/晋江商业网文连载流程（扫榜选题/开书冷启动/黄金三章/卷纲与场景卡/正向包隔离执笔/独立新鲜眼审稿/结构招式去AI味/带增量筛与留出验证的样本蒸馏/台账入账）的中文网文 Skill。如环境已安装专用外部 Skill，可按需协同分流（纯润色不改剧情交接 humanizer-zh、超复杂多线 Canon 交接 novel-control-station、普通从零泛小说交接 chinese-novelist）；若未安装对应外部 Skill，一律由 ChapterFlow 兜底承接。不因泛泛提到小说、续写或润色触发。
 ---
 
-# ChapterFlow v0.6.2
+# ChapterFlow v0.6.3
 
 **商业公式**：点开率（扫榜/书名/简介/前三段钩子）× 完读率（节奏/兑现/喘息/事实账/人味）× 追读率（章末钩子/3–5 章循环/情绪翻转）。  
 **最高原则**：**少限制、多描述**——硬限制只守三类，其余用具体正向画面与成品读感驱动，不设机械配额。统一 CLI：`python scripts/chapterflow.py --help`。
@@ -23,4 +23,4 @@ description: 专用于明确点名 ChapterFlow、番茄/起点/晋江商业网�
 - 市场与模板：`market/`（扫榜规程 + 7 题材 60 书实测趋势卡）· `templates/`（8 模板）
 - 能力与题材：`cards/`（13 张 ≥1000 字能力卡）· `packs/`（12 份题材卡 + 3 份平台包）· `craft/`（心法、正向清单、审稿错题本）
 - 蒸馏与评测：`distill/`（先验增量筛 + 五路抽取 + 60 书实测 11 active 模式卡 + 留出验证与生命周期）· `eval/`（A/B/C 三组盲测）· `docs/agents/`（三角色子代理规程）· `docs/REFERENCES.md`
-- 统一入口与脚本：`scripts/chapterflow.py`（转发 `write` / `review` / `distill` / `eval` / `gate` / `state` 共 14 脚本）
+- 统一入口与脚本：`scripts/chapterflow.py`（转发 `write` / `review` / `distill` / `eval` / `gate` / `state` 共 15 脚本）

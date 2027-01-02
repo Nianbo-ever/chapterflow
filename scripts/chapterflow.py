@@ -47,8 +47,8 @@ def main(argv: list[str] | None = None) -> int:
     p_w = sub.add_parser("write", help="组装正向执笔包（透传 assemble_pack.py 参数）")
     p_w.add_argument("rest", nargs=argparse.REMAINDER, help="透传给 assemble_pack.py 的参数")
 
-    p_r = sub.add_parser("review", help="执行字数/体检/分布指纹对比（动作: count | lint | compare）")
-    p_r.add_argument("action", choices=("count", "lint", "compare"), help="审稿/体检动作")
+    p_r = sub.add_parser("review", help="执行字数/体检/分布指纹对比/客观指标（动作: count | lint | compare | metrics）")
+    p_r.add_argument("action", choices=("count", "lint", "compare", "metrics"), help="审稿/体检动作")
     p_r.add_argument("rest", nargs=argparse.REMAINDER, help="透传给对应脚本的参数")
 
     p_d = sub.add_parser("distill", help="蒸馏管线（动作: extract | aggregate | validate | search | feedback）")
@@ -69,7 +69,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "write":
         return _forward("assemble_pack.py", args.rest)
     if args.cmd == "review":
-        mapping = {"count": "count_words.py", "lint": "lint_prose.py", "compare": "style_fingerprint.py"}
+        mapping = {
+            "count": "count_words.py",
+            "lint": "lint_prose.py",
+            "compare": "style_fingerprint.py",
+            "metrics": "metrics.py",
+        }
         extra = (["compare"] + args.rest) if args.action == "compare" and (not args.rest or args.rest[0] != "compare") else args.rest
         return _forward(mapping[args.action], extra)
     if args.cmd == "distill":

@@ -44,8 +44,31 @@ AI_CLICHES = (
     "莫名的情绪",
 )
 
+# v0.6.3 套话比喻词表（可扩展：支持 --cliche-metaphors-file 或传参扩展，仅软警告）
+CLICHE_METAPHORS = (
+    "刀子一样",
+    "像刀子",
+    "如刀割",
+    "破风箱",
+    "心跳如擂鼓",
+    "如坠冰窖",
+    "如遭雷击",
+    "五雷轰顶",
+    "像一座大山",
+    "目光如炬",
+    "眼神像刀",
+    "面如死灰",
+    "血色尽失",
+    "热锅上的蚂蚁",
+    "断了线的风筝",
+    "像一头受伤的野兽",
+    "像被抽干了力气",
+    "冷汗如雨",
+)
+
 DIALOGUE_RE = re.compile(r"“[^”]*”|「[^」]*」")
 CN_PHRASE_RE = re.compile(r"[\u4e00-\u9fff]{4,6}")
+CN_ONLY_RE = re.compile(r"[\u4e00-\u9fff]+")
 CTRL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 # 结构招式类软警告正则（从单点禁词升级为招式检测，原创规则，仅作软警告不替代作者决定文体）
@@ -141,6 +164,35 @@ def _detect_repeated_phrases(paragraphs: list[str], min_count: int = 4) -> list[
     return repeated[:5]
 
 
+def _detect_dialogue_4gram_overlap(paragraphs: list[str], min_line_hits: int = 3) -> list[dict]:
+    """检测对话行跨句 4-gram 重叠（拦截群像吵架反复换词复读同一指控，返回定位与样本）。"""
+    gram_lines: dict[str, list[dict]] = {}
+    for p_idx, p in enumerate(paragraphs, start=1):
+        for m in DIALOGUE_RE.finditer(p):
+            line = m.group(0)[1:-1].strip()
+            cn_runs = CN_ONLY_RE.findall(line)
+            seen_in_line: set[str] = set()
+            for run in cn_runs:
+                if len(run) >= 4:
+                    for i in range(0, len(run) - 3):
+                        seen_in_line.add(run[i:i + 4])
+            preview = line[:26] + ("..." if len(line) > 26 else "")
+            for g in seen_in_line:
+                gram_lines.setdefault(g, []).append({"paragraph": p_idx, "preview": preview})
+
+    # 合并重叠子串，保留命中对话行数 >= min_line_hits 的高频重复 4-gram
+    hits: list[dict] = []
+    for gram, locs in sorted(gram_lines.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        if len(locs) >= min_line_hits:
+            hits.append({
+                "ngram": gram,
+                "dialogue_hits": len(locs),
+                "paragraphs": [x["paragraph"] for x in locs[:6]],
+                "samples": [f"P{x['paragraph']}:{x['preview']}" for x in locs[:4]],
+            })
+    return hits[:6]
+
+
 def _check_deletion_guard(
     original_text: str,
     polished_text: str,
@@ -196,6 +248,7 @@ def lint_text(
     original_text: str | None = None,
     max_delete_ratio: float = 0.15,
     platform: str | None = None,
+    extra_cliche_metaphors: list[str] | tuple[str, ...] | None = None,
 ) -> dict:
     cleaned = strip_non_prose(text)
     paragraphs = split_semantic_paragraphs(cleaned)
@@ -350,6 +403,32 @@ def lint_text(
             "samples": summary_end_hits[:3],
         })
 
+    # v0.6.3 套话比喻词表检测（可扩展，软警告）
+    metaphor_vocab = list(CLICHE_METAPHORS)
+    if extra_cliche_metaphors:
+        metaphor_vocab.extend(w.strip() for w in extra_cliche_metaphors if w and w.strip())
+    cliche_metaphor_hits: dict[str, int] = {}
+    for mp in metaphor_vocab:
+        cnt = cleaned.count(mp)
+        if cnt > 0:
+            cliche_metaphor_hits[mp] = cnt
+    cliche_metaphor_total = sum(cliche_metaphor_hits.values())
+    if cliche_metaphor_total > 0:
+        soft_warnings.append({
+            "code": "CLICHE_METAPHOR",
+            "message": f"检出 {cliche_metaphor_total} 处套话比喻，建议替换为取材场景内已有物件的感官锚点",
+            "hits": cliche_metaphor_hits,
+        })
+
+    # v0.6.3 对话行 4-gram 重叠检测（软警告 + 段落定位）
+    dialogue_4gram_hits = _detect_dialogue_4gram_overlap(paragraphs)
+    if dialogue_4gram_hits:
+        soft_warnings.append({
+            "code": "DIALOGUE_4GRAM_REPEAT",
+            "message": f"检出 {len(dialogue_4gram_hits)} 组对话 4-gram 跨轮重复，建议每轮推进新信息或新立场",
+            "items": dialogue_4gram_hits,
+        })
+
     guard_stats = None
     if original_text is not None:
         g_errs, guard_stats = _check_deletion_guard(original_text, text, max_delete_ratio=max_delete_ratio)
@@ -376,6 +455,8 @@ def lint_text(
                 "dialogue_tag_bloat": len(tag_hits),
                 "exclamation_overuse": int(exclam_overuse),
                 "summary_ending": len(summary_end_hits),
+                "cliche_metaphor": cliche_metaphor_total,
+                "dialogue_4gram_repeat": len(dialogue_4gram_hits),
             },
         },
         "deletion_guard": guard_stats,
@@ -391,6 +472,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--compare-original", help="精修前的初稿路径（启用删除比例与整段删除保护）")
     parser.add_argument("--max-delete-ratio", type=float, default=0.15, help="允许最大删减比例（默认 0.15）")
     parser.add_argument("--platform", choices=("tomato", "qidian", "jjwxc"), help="可选平台节奏参数带检查（软警告）")
+    parser.add_argument("--cliche-metaphors-file", help="可选自定义扩展套话比喻词表（每行一条）")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     args = parser.parse_args(argv)
 
@@ -402,12 +484,23 @@ def main(argv: list[str] | None = None) -> int:
     try:
         text = read_text_strict(Path(args.file))
         orig_text = read_text_strict(Path(args.compare_original)) if args.compare_original else None
+        extra_mp = (
+            [ln.strip() for ln in read_text_strict(Path(args.cliche_metaphors_file)).splitlines() if ln.strip()]
+            if args.cliche_metaphors_file
+            else None
+        )
     except Exception as exc:
         msg = str(exc)
         print(json.dumps({"error": msg}, ensure_ascii=False) if args.json else f"[IO_ERROR] {msg}", file=sys.stderr)
         return 3
 
-    res = lint_text(text, original_text=orig_text, max_delete_ratio=args.max_delete_ratio, platform=args.platform)
+    res = lint_text(
+        text,
+        original_text=orig_text,
+        max_delete_ratio=args.max_delete_ratio,
+        platform=args.platform,
+        extra_cliche_metaphors=extra_mp,
+    )
     res["file"] = Path(args.file).name
 
     if args.json:

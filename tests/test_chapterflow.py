@@ -813,6 +813,81 @@ class TestLintFingerprintAndMergeV04(unittest.TestCase):
         test_count = sum(1 for ln in test_src.splitlines() if ln.strip().startswith("def test_"))
         self.assertIn(f"**{test_count}/{test_count} 通过**", readme, f"README 测试数与实测 {test_count} 不符")
 
+    def test_26_v063_rhetoric_dialogue_metrics_and_combo_constraints(self):
+        """v0.6.3：修辞锚点库、套话比喻与对话4-gram检测、metrics.py 指标与组合抽样互斥校验。"""
+        import branch_constraint as bc
+        import lint_prose as lp
+        import metrics as mt
+
+        # 1. 修辞锚点库 >= 5 条（总 30 条）
+        anchors = json.loads((SKILL_ROOT / "distill" / "anchors" / "anchors.json").read_text(encoding="utf-8"))
+        rhetoric_anchors = [a for a in anchors if a.get("function") == "修辞"]
+        self.assertGreaterEqual(len(rhetoric_anchors), 5)
+        self.assertGreaterEqual(len(anchors), 30)
+
+        # 2. lint_prose.py 套话比喻（含自定义扩展）与对话 4-gram 重复检测
+        bad_text = (
+            "门缝刚拉开，冷气刀子一样灌进来，他喘得像个破风箱，整个人如坠冰窖。\n\n"
+            "“你肯定在屋里囤了货，快把东西交出来！”\n\n"
+            "“别装蒜，你肯定在屋里囤了货，大家早就看见了！”\n\n"
+            "“今天你不把门打开，你肯定在屋里囤了货这事没完！”\n"
+        )
+        res_bad = lp.lint_text(bad_text, extra_cliche_metaphors=["整个人如坠"])
+        codes_bad = {w["code"] for w in res_bad["soft_warnings"]}
+        self.assertIn("CLICHE_METAPHOR", codes_bad)
+        self.assertIn("DIALOGUE_4GRAM_REPEAT", codes_bad)
+        self.assertGreaterEqual(res_bad["metrics"]["structural_hits"]["cliche_metaphor"], 3)
+        self.assertGreaterEqual(res_bad["metrics"]["structural_hits"]["dialogue_4gram_repeat"], 1)
+
+        clean_text = (
+            "防盗门只拉开十厘米窄缝，冷气贴着脚踝往上爬，像有人把冰箱抽屉抽开了一格。\n\n"
+            "“全楼停暖六天，每户交两斤米凭什么翻五倍？”周姐把账本拍在门框上。\n\n"
+            "“配电室蓄电池每天放两小时灯，维护规矩贴在大堂公告栏里。”老陈夹紧登记夹。\n\n"
+            "“前天夜里车库那两桶零号柴油，谁拎进保安室储藏间的？”阿强拿扳手敲了敲栏杆。\n"
+        )
+        res_clean = lp.lint_text(clean_text)
+        codes_clean = {w["code"] for w in res_clean["soft_warnings"]}
+        self.assertNotIn("CLICHE_METAPHOR", codes_clean)
+        self.assertNotIn("DIALOGUE_4GRAM_REPEAT", codes_clean)
+
+        # 3. metrics.py 单文件与多文件两两重叠率
+        with tempfile.TemporaryDirectory() as td:
+            fa = Path(td) / "A.md"
+            fb = Path(td) / "B.md"
+            fa.write_text(clean_text, encoding="utf-8")
+            fb.write_text(bad_text, encoding="utf-8")
+            rep = mt.evaluate_files([fa, fb])
+            self.assertEqual(len(rep["files"]), 2)
+            self.assertGreater(rep["files"][0]["distinct_2"], 0.70)
+            self.assertGreater(rep["files"][0]["distinct_3"], 0.80)
+            self.assertEqual(len(rep["pairwise_overlap"]), 1)
+            self.assertGreaterEqual(rep["pairwise_overlap"][0]["overlap_rate"], 0.0)
+            self.assertLessEqual(rep["pairwise_overlap"][0]["overlap_rate"], 1.0)
+
+        # 4. branch_constraint.py --combo 组合抽样 + 40 条约束池 + 互斥检测 + 同种子复现
+        pool = bc.load_pool()
+        cat_counts: dict[str, int] = {}
+        for item in pool["constraints"]:
+            cat_counts[item["category"]] = cat_counts.get(item["category"], 0) + 1
+        for cat in ("character", "strategy", "situation", "ending"):
+            self.assertGreaterEqual(cat_counts.get(cat, 0), 10, f"类别 {cat} 约束不足 10 条")
+
+        combos = []
+        for s in (42, 43, 44, 45, 46):
+            r = bc.draw_combo_constraints(seed=s)
+            self.assertEqual(len(r["chosen"]), 3)
+            self.assertEqual([c["category"] for c in r["chosen"]], ["character", "strategy", "ending"])
+            self.assertEqual(r["conflicts"], [])
+            combos.append(tuple(c["id"] for c in r["chosen"]))
+        # 5 次组合抽样零互斥且同种子 100% 可复现
+        self.assertGreaterEqual(len(set(combos)), 3)
+        r42_again = bc.draw_combo_constraints(seed=42)
+        self.assertEqual([c["id"] for c in r42_again["chosen"]], list(combos[0]))
+        # 显式验证互斥对会被 check_mutex 捕获
+        mutex_map = bc._build_mutex_map(pool)
+        conflict_pair = [{"id": "BC-S02"}, {"id": "BC-N03"}]
+        self.assertEqual(len(bc.check_mutex(conflict_pair, mutex_map)), 1)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
