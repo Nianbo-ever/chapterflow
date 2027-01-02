@@ -527,15 +527,136 @@ def check_stale_ledgers(
     }
 
 
+def propose_delta_from_draft(project_dir: Path, chapter: int, draft_path: Path, out_path: Path | None = None) -> dict:
+    """审稿 PASS 后半自动从正文提取候选变更清单（人物出场、资源增减、伏笔动作），供作者勾选确认后入账。"""
+    root = project_dir.resolve(strict=True)
+    if not is_within_root(root, draft_path):
+        raise PermissionError(f"拒绝读取项目外或符号链接正文: {draft_path}")
+
+    state = load_story_state(root)
+    raw = read_text_strict(draft_path)
+    sentences = [s.strip() for s in re.split(r"[。！？\n]+", raw) if len(s.strip()) >= 4]
+
+    # 1. 人物出场候选（匹配已有状态人物 + 高频中文称谓/人名候选）
+    known_chars = list(state.get("characters", {}).keys())
+    char_hits = [name for name in known_chars if name in raw]
+    # 补充识别文中出现 >=2 次且带常见对话/动作主语的 2-3 字人名候选
+    name_cands = re.findall(r"(?:^|[，。！？\s“])([\u4e00-\u9fff]{2,3})(?:说道|问道|冷笑|皱眉|抬头|转身|低头|把|从|拿|递)", raw)
+    for nc in sorted(set(name_cands)):
+        if nc not in char_hits and raw.count(nc) >= 2 and nc not in ("他们", "我们", "自己", "对方", "众人", "这时", "突然", "然后", "不过"):
+            char_hits.append(nc)
+
+    # 2. 资源增减候选句
+    res_rx = re.compile(r"(?:电量|剩|消耗|用掉|缴获|抢回|拿到|换到|碎|报废|丢失|银子|信用点|现金|药|罐头|子弹|柴油|钥匙|芯片|手机|手电)")
+    resource_cands = [s[:60] for s in sentences if res_rx.search(s)][:6]
+
+    # 3. 伏笔/承诺动作候选句
+    fore_rx = re.compile(r"(?:纸条|秘密|编号|背面|印章|悬赏|约定|线索|照片|是谁|为什么|不对劲|诡异|失踪|密码|藏着|留着)")
+    foreshadow_cands = [s[:60] for s in sentences if fore_rx.search(s)][:5]
+
+    lines = [
+        f"# 章后候选变更草案（第 {chapter} 章 — 半自动提取，请作者勾选/修剪后入账）",
+        "",
+        f"- **对应章节**：第 {chapter} 章",
+        "",
+        "## 不可逆事件",
+    ]
+    for s in (resource_cands[:2] or ["（请补充本章 1–2 句不可逆事实）"]):
+        lines.append(f"- [待确认] {s}")
+
+    lines.extend([
+        "",
+        "## 人物状态",
+        "| 人物 | 当前位置 | 伤势/穿戴/状态 | 关系与认知变化 | 最近出场章 | 备注 |",
+        "|---|---|---|---|---|---|",
+    ])
+    for ch_name in char_hits[:8]:
+        prev = state.get("characters", {}).get(ch_name, {})
+        lines.append(f"| {ch_name} | {prev.get('location', '待补')} | {prev.get('condition', '待补')} | 待补 | 第 {chapter} 章 | 半自动检出 |")
+
+    lines.extend([
+        "",
+        "## 关键资源",
+        "| 资源/道具 | 持有人/位置 | 当前余量与状态 | 来源章 | 最近变更记录 |",
+        "|---|---|---|---|---|",
+    ])
+    for idx, rc in enumerate(resource_cands[:4], start=1):
+        lines.append(f"| 资源候选{idx} | 待补 | 待补 | 第 {chapter} 章 | {rc} |")
+
+    lines.extend([
+        "",
+        "## 伏笔与承诺",
+        "| 编号 | 埋设章 | 伏笔/读者承诺内容 | 预期兑现窗口 | 状态 | 备注/实际兑现章 |",
+        "|---|---|---|---|---|---|",
+    ])
+    for idx, fc in enumerate(foreshadow_cands[:4], start=1):
+        lines.append(f"| F-CAND-{chapter:02d}-{idx} | 第 {chapter} 章 | {fc} | 待定 | 待确认 | |")
+
+    md_text = "\n".join(lines) + "\n"
+    written_rel = None
+    if out_path is not None:
+        if not is_within_root(root, out_path.parent) or "chapters" in out_path.parts:
+            raise PermissionError(f"候选草案输出路径非法: {out_path}")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(md_text, encoding="utf-8")
+        written_rel = out_path.resolve().relative_to(root).as_posix()
+
+    return {
+        "chapter": chapter,
+        "draft": draft_path.name,
+        "characters_detected": char_hits,
+        "resource_candidates": resource_cands,
+        "foreshadow_candidates": foreshadow_cands,
+        "written_to": written_rel,
+    }
+
+
+def _update_pattern_lifecycle(
+    patterns_dir: Path,
+    used_ids: list[str],
+    cited_ids: list[str],
+    overridden_ids: list[str],
+) -> list[str]:
+    updated: list[str] = []
+    if not patterns_dir.exists() or not patterns_dir.is_dir():
+        return updated
+    target_ids = set(used_ids) | set(cited_ids) | set(overridden_ids)
+    for pid in sorted(target_ids):
+        fp = patterns_dir / f"{pid}.json"
+        if not fp.exists():
+            continue
+        card = json.loads(read_text_strict(fp))
+        lc = card.setdefault("lifecycle", {"used_count": 0, "review_cited_count": 0, "author_override_count": 0, "consecutive_pass_rounds": 0})
+        if pid in used_ids:
+            lc["used_count"] = int(lc.get("used_count", 0)) + 1
+        if pid in cited_ids:
+            lc["review_cited_count"] = int(lc.get("review_cited_count", 0)) + 1
+        if pid in overridden_ids:
+            lc["author_override_count"] = int(lc.get("author_override_count", 0)) + 1
+        fp.write_text(json.dumps(card, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        updated.append(pid)
+    return updated
+
+
 def main(argv: list[str] | None = None) -> int:
     _configure_utf8()
-    parser = argparse.ArgumentParser(description="ChapterFlow v0.5.0 结构化状态入账、台账投影与遗忘提醒")
+    parser = argparse.ArgumentParser(description="ChapterFlow v0.6.0 结构化状态入账、半自动候选提取、台账投影与遗忘提醒")
     sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_prop = sub.add_parser("propose", help="审稿 PASS 后从正文半自动提取候选变更草案供作者勾选")
+    p_prop.add_argument("project_dir", help="作品根目录")
+    p_prop.add_argument("--chapter", type=int, required=True, help="章号")
+    p_prop.add_argument("--draft", required=True, help="待提取正文路径（项目内）")
+    p_prop.add_argument("--out", help="输出候选草案 Markdown 路径（项目内 drafts/）")
 
     p_apply = sub.add_parser("apply", help="确认后写入 state/story_state.json 并投影更新 ledger/*.md")
     p_apply.add_argument("project_dir", help="作品根目录")
     p_apply.add_argument("delta_file", help="项目内 memory-delta.md 路径")
     p_apply.add_argument("--confirm", action="store_true", help="显式确认写入（不传则仅 dry-run 预览）")
+    p_apply.add_argument("--patterns-dir", help="可选模式卡目录（确认入账时同步更新生命周期计数）")
+    p_apply.add_argument("--used-patterns", default="", help="本章使用的模式卡编号，逗号分隔（如 P-01,P-11）")
+    p_apply.add_argument("--cited-patterns", default="", help="审稿引用的模式卡编号，逗号分隔")
+    p_apply.add_argument("--overridden-patterns", default="", help="作者改稿推翻的模式卡编号，逗号分隔")
     p_apply.add_argument("--json", action="store_true", help="输出 JSON")
 
     p_proj = sub.add_parser("project", help="从 state/story_state.json 重新投影生成 ledger/*.md 视图")
@@ -556,8 +677,20 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     try:
-        if args.cmd == "apply":
+        if args.cmd == "propose":
+            res = propose_delta_from_draft(
+                Path(args.project_dir),
+                chapter=args.chapter,
+                draft_path=Path(args.draft),
+                out_path=Path(args.out) if args.out else None,
+            )
+        elif args.cmd == "apply":
             res = apply_memory_delta(Path(args.project_dir), Path(args.delta_file), confirm=args.confirm)
+            if args.confirm and args.patterns_dir:
+                u_ids = [x.strip() for x in args.used_patterns.split(",") if x.strip()]
+                c_ids = [x.strip() for x in args.cited_patterns.split(",") if x.strip()]
+                o_ids = [x.strip() for x in args.overridden_patterns.split(",") if x.strip()]
+                res["lifecycle_updated"] = _update_pattern_lifecycle(Path(args.patterns_dir), u_ids, c_ids, o_ids)
         elif args.cmd == "project":
             root = Path(args.project_dir).resolve(strict=True)
             state = load_story_state(root)

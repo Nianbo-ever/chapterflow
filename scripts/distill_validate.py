@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""ChapterFlow v0.5.0 — 模式卡留出验证脚本（计算预测命中率 vs 随机基线，不达标自动降级为 observe）。
+"""ChapterFlow v0.6.0 — 模式卡留出验证与生命周期状态机脚本（零外部依赖）。
 
-原理：
-  - 对每张 active 模式卡，用其 positioning 在留出章节集合中圈定预测位置；
-  - 检验这些被预测章节是否真的出现了该卡宣称的 target_hook_type 或 has_payoff 兑现；
-  - 与全留出集上的随机基线（该目标事件在留出集中的先验概率）对比；
-  - 若 hit_rate <= random_baseline（或无预测命中），开启 --demote 时自动将该卡 status 降级为 "observe"，移出检索池。
+生命周期规则：
+  - 每卡记录 lifecycle: used_count / review_cited_count / author_override_count / consecutive_pass_rounds；
+  - 留出复测不达标（hit_rate <= random_baseline）或 作者推翻率 >= 50%（used_count >= 2）-> 降级 observe；
+  - observe 观察项连续两轮留出验证达标（consecutive_pass_rounds >= 2）-> 升回 active；
+  - 输出全库变更清单 lifecycle_changes。
 
 Exit codes:
   0 OK | 2 BAD_ARGS | 3 IO_ERROR
@@ -38,33 +38,48 @@ def _event_matched(card: dict, rec: dict) -> bool:
             return True
     if card.get("positioning") in ("兑现", "高潮", "反转") and rec.get("has_payoff") is True:
         return True
+    if card.get("positioning") == "喘息" and int(rec.get("emotion_intensity", 3)) <= 2:
+        return True
     return False
 
 
-def validate_holdout(patterns_dir: Path, holdout_jsonl: Path, demote: bool = False) -> dict:
-    v_res = validate_jsonl_file(holdout_jsonl)
-    if not v_res["valid"]:
-        raise ValueError(f"留出集 JSONL 校验失败: {v_res['error_count']} 处错误")
+def _ensure_lifecycle(card: dict) -> dict:
+    lc = card.setdefault("lifecycle", {})
+    lc.setdefault("used_count", 0)
+    lc.setdefault("review_cited_count", 0)
+    lc.setdefault("author_override_count", 0)
+    lc.setdefault("consecutive_pass_rounds", 0)
+    return lc
 
-    holdout = [json.loads(ln) for ln in read_text_strict(holdout_jsonl).splitlines() if ln.strip()]
+
+def validate_holdout(patterns_dir: Path, holdout_jsonls: list[Path], demote: bool = False) -> dict:
+    holdout: list[dict] = []
+    for hp in holdout_jsonls:
+        v_res = validate_jsonl_file(hp)
+        if not v_res["valid"]:
+            raise ValueError(f"留出集 {hp.name} 校验失败: {v_res['error_count']} 处错误")
+        holdout.extend(json.loads(ln) for ln in read_text_strict(hp).splitlines() if ln.strip())
+
     total_h = len(holdout)
     if total_h == 0:
         raise ValueError("留出集为空")
 
     reports: list[dict] = []
     demoted_ids: list[str] = []
+    promoted_ids: list[str] = []
+    lifecycle_changes: list[dict] = []
     passed_count = 0
 
     for p in sorted(patterns_dir.glob("*.json")):
         card = json.loads(read_text_strict(p))
         if not isinstance(card, dict) or "id" not in card:
             continue
+        lc = _ensure_lifecycle(card)
+        old_status = card.get("status", "active")
 
-        # 随机基线：整个留出集中满足该模式卡目标事件（钩子/兑现）的先验比例
         baseline_hits = sum(1 for r in holdout if _event_matched(card, r))
         random_baseline = round(baseline_hits / total_h, 4)
 
-        # 模式卡预测集：留出集中与该卡 positioning 匹配的章节
         predicted = [r for r in holdout if r.get("positioning") == card.get("positioning")]
         if predicted:
             true_hits = sum(1 for r in predicted if _event_matched(card, r))
@@ -74,15 +89,37 @@ def validate_holdout(patterns_dir: Path, holdout_jsonl: Path, demote: bool = Fal
             hit_rate = 0.0
 
         beat_baseline = hit_rate > random_baseline and true_hits > 0
-        new_status = card.get("status", "active")
-        if beat_baseline:
+        used_n = int(lc["used_count"])
+        override_n = int(lc["author_override_count"])
+        override_rate = (override_n / used_n) if used_n >= 2 else 0.0
+        override_failed = override_rate >= 0.50
+
+        new_status = old_status
+        change_reason = None
+        if beat_baseline and not override_failed:
             passed_count += 1
-        elif demote and new_status == "active":
-            new_status = "observe"
-            card["status"] = "observe"
-            card["holdout_demote_reason"] = f"hit_rate({hit_rate}) <= random_baseline({random_baseline})"
+            lc["consecutive_pass_rounds"] = int(lc["consecutive_pass_rounds"]) + 1
+            if demote and old_status == "observe" and lc["consecutive_pass_rounds"] >= 2:
+                new_status = "active"
+                change_reason = "观察项连续两轮留出验证达标，自动升回检索池"
+                promoted_ids.append(card["id"])
+        else:
+            lc["consecutive_pass_rounds"] = 0
+            if demote and old_status == "active":
+                new_status = "observe"
+                change_reason = (
+                    f"作者改稿推翻率 {override_rate:.0%} >= 50%"
+                    if override_failed
+                    else f"hit_rate({hit_rate}) <= random_baseline({random_baseline})"
+                )
+                demoted_ids.append(card["id"])
+
+        if demote:
+            card["status"] = new_status
+            if change_reason:
+                card["lifecycle_last_change"] = change_reason
+                lifecycle_changes.append({"id": card["id"], "from": old_status, "to": new_status, "reason": change_reason})
             p.write_text(json.dumps(card, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            demoted_ids.append(card["id"])
 
         reports.append({
             "id": card["id"],
@@ -92,6 +129,8 @@ def validate_holdout(patterns_dir: Path, holdout_jsonl: Path, demote: bool = Fal
             "hit_rate": hit_rate,
             "random_baseline": random_baseline,
             "beat_baseline": beat_baseline,
+            "override_rate": round(override_rate, 3),
+            "status_before": old_status,
             "status_after": new_status,
         })
 
@@ -102,6 +141,8 @@ def validate_holdout(patterns_dir: Path, holdout_jsonl: Path, demote: bool = Fal
         "evaluated_cards": len(reports),
         "passed_cards": passed_count,
         "demoted_cards": demoted_ids,
+        "promoted_cards": promoted_ids,
+        "lifecycle_changes": lifecycle_changes,
         "overall_hit_rate": avg_hit,
         "overall_random_baseline": avg_base,
         "reports": reports,
@@ -110,14 +151,14 @@ def validate_holdout(patterns_dir: Path, holdout_jsonl: Path, demote: bool = Fal
 
 def main(argv: list[str] | None = None) -> int:
     _configure_utf8()
-    parser = argparse.ArgumentParser(description="ChapterFlow v0.5.0 模式卡留出验证与自动降级")
+    parser = argparse.ArgumentParser(description="ChapterFlow v0.6.0 模式卡留出验证与生命周期状态机")
     parser.add_argument("patterns_dir", help="模式卡 JSON 目录")
-    parser.add_argument("holdout_jsonl", help="未参与蒸馏的留出章节抽取 JSONL")
-    parser.add_argument("--demote", action="store_true", help="将不优于随机基线的模式卡自动降级为 observe")
+    parser.add_argument("holdout_jsonls", nargs="+", help="一个或多个未参与蒸馏的留出章节抽取 JSONL")
+    parser.add_argument("--demote", action="store_true", help="启用自动降级/升级状态写回")
     args = parser.parse_args(argv)
 
     try:
-        res = validate_holdout(Path(args.patterns_dir), Path(args.holdout_jsonl), demote=args.demote)
+        res = validate_holdout(Path(args.patterns_dir), [Path(x) for x in args.holdout_jsonls], demote=args.demote)
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0
     except ValueError as exc:

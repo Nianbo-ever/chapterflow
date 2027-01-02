@@ -144,7 +144,7 @@ def bm25_search(
                 continue
             # 加权：2-gram / 完整词权重 2.0，单字权重 0.5
             weight = 2.0 if len(qt) >= 2 else 0.5
-            idf = math.log((n_docs - df[qt] + 0.5) / (df[qt] + 0.5) + 1.0)
+            idf = math.log((n_docs - df[qt] + 0.5) / (df[qt] + 0.5) + 1.0) if n_docs > 2 else math.log((n_docs + 1.5) / (df[qt] + 0.5) + 1.0)
             freq = tf[qt]
             denom = freq + k1 * (1.0 - b + b * dl / max(avgdl, 1.0))
             score += weight * idf * (freq * (k1 + 1.0)) / denom
@@ -154,7 +154,8 @@ def bm25_search(
             scored.append((score, entry))
 
     scored.sort(key=lambda pair: (-pair[0], str(pair[1].get("id", ""))))
-    return [entry for _, entry in scored[:top_k]]
+    hard_cap = max(1, min(int(top_k), 5))
+    return [entry for _, entry in scored[:hard_cap]]
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -26,6 +26,7 @@ ASSEMBLE_PACK = SCRIPTS / "assemble_pack.py"
 FEEDBACK_LOOP = SCRIPTS / "feedback_loop.py"
 GATE_CHECK = SCRIPTS / "gate_check.py"
 EVAL_RUN = SCRIPTS / "eval_run.py"
+CLI_ENTRY = SCRIPTS / "chapterflow.py"
 
 
 def run_py(script: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -280,8 +281,10 @@ class TestLintFingerprintAndMergeV04(unittest.TestCase):
             r_ext = run_py(STYLE_FP, "extract", str(s1), str(s2), "--avoid", "空气仿佛凝固", "--json")
             self.assertEqual(r_ext.returncode, 0, r_ext.stderr)
             fp_data = json.loads(r_ext.stdout)
-            self.assertEqual(fp_data["schema"], "chapterflow.style_fingerprint.v2")
+            self.assertEqual(fp_data["schema"], "chapterflow.style_fingerprint.v3")
+            self.assertEqual(fp_data["dimensions"], 8)
             self.assertNotIn("top_lexical_habits", fp_data)
+            self.assertIn("eight_dim_profile", fp_data)
             self.assertIn("distributions", fp_data)
             self.assertIn("rhythm_bands", fp_data)
             fp_path = Path(td) / "fp.json"
@@ -445,7 +448,10 @@ class TestLintFingerprintAndMergeV04(unittest.TestCase):
                         "name": "筹码亮牌打脸" if i % 2 == 0 else "日常喘息盘点",
                         "trigger_condition": "对手当众施压" if i % 2 == 0 else "高潮后回屋",
                         "action_sequence": ["先让对手亮完牌", "再用已有物证当场反杀打脸"] if i % 2 == 0 else ["先清点物资", "再引出新疑点"],
+                        "expected_outcome": "产生打脸爽感" if i % 2 == 0 else "恢复呼吸感",
                         "emotion_effect": "解气" if i % 2 == 0 else "松弛",
+                        "increment_type": "加深" if i % 2 == 0 else "推翻",
+                        "prior_ref": "对照先验#2：三步亮旧筹码反杀" if i % 2 == 0 else "对照先验#3：高压后用有产出的喘息放大高潮",
                     },
                 }
                 for i in range(1, 11)
@@ -472,7 +478,13 @@ class TestLintFingerprintAndMergeV04(unittest.TestCase):
             self.assertEqual(miss["hit_count"], 0)
 
             holdout = root / "holdout.jsonl"
-            hrecs = [dict(recs[1], chapter=11), dict(recs[3], chapter=12), dict(recs[0], chapter=13), dict(recs[2], chapter=14)]
+            # 故意让喘息章在留出集失准（intensity=4），验证不达标模式卡被自动降级为 observe
+            hrecs = [
+                dict(recs[1], chapter=11),
+                dict(recs[3], chapter=12),
+                dict(recs[0], chapter=13, emotion_intensity=4),
+                dict(recs[2], chapter=14, emotion_intensity=4),
+            ]
             holdout.write_text("\n".join(json.dumps(x, ensure_ascii=False) for x in hrecs) + "\n", encoding="utf-8")
             hv = json.loads(run_py(DISTILL_VAL, str(root / "distill" / "patterns"), str(holdout), "--demote").stdout)
             self.assertGreater(hv["overall_hit_rate"], hv["overall_random_baseline"])
@@ -572,8 +584,137 @@ class TestLintFingerprintAndMergeV04(unittest.TestCase):
             "Tomsawyerhu/Chinese-WebNovel-Skill",
             "ximencuisu/ximen-aimazi",
             "skyfiredao/dreampowers",
+            "kangarooking/cangjie-skill",
+            "alchaincyf/nuwa-skill",
+            "beiyege-01/wenfeng-TGKZ-studio",
+            "book-to-skill-distillation",
         ):
             self.assertIn(repo, ref_txt, f"REFERENCES.md 缺少来源: {repo}")
+
+    def test_20_packs_15_and_cards_13_depth_gate(self) -> None:
+        packs = sorted((SKILL_ROOT / "packs").glob("*.md"))
+        self.assertEqual(len(packs), 15)
+        for pf in packs:
+            stats = json.loads(run_py(COUNT_WORDS, str(pf), "--json").stdout)
+            self.assertGreaterEqual(stats["pure_words"], 900, f"{pf.name} 字数不足 900: {stats['pure_words']}")
+
+        cards = sorted((SKILL_ROOT / "cards").glob("*.md"))
+        self.assertEqual(len(cards), 13)
+        for cf in cards:
+            txt = cf.read_text(encoding="utf-8")
+            stats = json.loads(run_py(COUNT_WORDS, str(cf), "--json").stdout)
+            self.assertGreaterEqual(stats["pure_words"], 1000, f"{cf.name} 字数不足 1000: {stats['pure_words']}")
+            self.assertGreaterEqual(txt.count("反例"), 2, f"{cf.name} 正反例不足 2 对")
+
+    def test_21_lint_seven_new_ai_patterns_and_zero_eval_fp(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "ai7.md"
+            p.write_text(
+                "没有退路，没有援军，没有希望。他推开漆黑的阴冷的生锈的铁门，夜幕悄然降临。"
+                "他深知如果现在不动手就完了。站住！！他冷笑着说道。\n\n他不知道的是，一切才刚刚开始。\n",
+                encoding="utf-8",
+            )
+            r = run_py(LINT_PROSE, str(p), "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            codes = {w["code"] for w in json.loads(r.stdout)["soft_warnings"]}
+            expected = {
+                "PARALLEL_TRIAD", "ADJECTIVE_STACKING", "PSYCH_TELLING",
+                "ENV_CLICHE", "DIALOGUE_TAG_BLOAT", "EXCLAMATION_OVERUSE", "SUMMARY_ENDING",
+            }
+            self.assertTrue(expected.issubset(codes), f"漏检招式: {expected - codes}")
+
+    def test_22_triple_check_cross_book_conflict_omission_and_lifecycle(self) -> None:
+        sys.path.insert(0, str(SCRIPTS))
+        import distill_aggregate as da  # noqa: E402
+
+        # 1. 跨书合并 + 冲突保留（同标题相反动作方向不强行合并）
+        c_a = {
+            "id": "T1", "title": "弱势破局", "trigger_condition": "对手强压，退路受限",
+            "action_sequence": ["先立刻反击抢夺先机", "再亮出底牌震慑对手"],
+            "expected_outcome": "立刻翻盘", "emotion_effect": "立刻反击爽感",
+            "increment_type": "加深", "prior_ref": "对照先验#2：立刻反击方案",
+            "positioning": "兑现", "frequency": 3, "evidence_chapters": [1, 2, 3], "evidence_books": ["b1"], "confidence": "medium",
+        }
+        c_b = {
+            "id": "T2", "title": "弱势破局", "trigger_condition": "对手强压，局面不利",
+            "action_sequence": ["先隐忍蓄压保存实力", "再借夜色迂回反杀"],
+            "expected_outcome": "延迟翻盘", "emotion_effect": "隐忍蓄压后反杀",
+            "increment_type": "推翻", "prior_ref": "对照先验#2：隐忍蓄压方案",
+            "positioning": "兑现", "frequency": 3, "evidence_chapters": [4, 5, 6], "evidence_books": ["b2"], "confidence": "medium",
+        }
+        m_res = da.merge_cross_book_cards([c_a, c_b], total_books=2)
+        self.assertEqual(m_res["merged_count"], 2)
+        self.assertEqual(len(m_res["conflict_groups"]), 1)
+
+        # 2. A 类增量筛：与基线一致的无偏差维度自动过滤不写风格卡
+        with tempfile.TemporaryDirectory() as td:
+            f1 = Path(td) / "a.md"
+            f1.write_text("“站住。”他拉开门栓。风雪扑脸。\n\n“别动。”脚步停住。手电照向门缝。\n", encoding="utf-8")
+            base_fp = Path(td) / "gb.json"
+            base_fp.write_text(run_py(STYLE_FP, "extract", str(f1), "--json").stdout, encoding="utf-8")
+            inc = json.loads(run_py(STYLE_FP, "extract", str(f1), "--genre-baseline", str(base_fp), "--json").stdout)["increment_filter"]
+            self.assertFalse(inc["write_to_style_card"])
+            self.assertGreaterEqual(len(inc["filtered_no_deviation"]), 4)
+
+            # 3. 遗漏扫描：高频但缺增量标注的卡进入 observe 且出现在 omission_candidates
+            recs = [
+                {
+                    "book_id": "b1", "chapter": i, "positioning": "推进",
+                    "opening_hook_type": "anomaly_hook", "cliffhanger_hook_type": "crisis_hook",
+                    "emotion_intensity": 3, "has_payoff": False,
+                    "info_revealed": ["x"], "new_questions": ["y"], "character_state_changes": ["z"],
+                    "pattern_mechanism": {
+                        "name": "未标增量高频机制", "trigger_condition": "高压对峙",
+                        "action_sequence": ["先封锁退路", "再试探底牌"],
+                        "expected_outcome": "制造紧张感", "emotion_effect": "紧张",
+                        "increment_type": "", "prior_ref": "",
+                    },
+                }
+                for i in range(1, 5)
+            ]
+            jp = Path(td) / "om.jsonl"
+            jp.write_text("\n".join(json.dumps(x, ensure_ascii=False) for x in recs) + "\n", encoding="utf-8")
+            agg = json.loads(run_py(DISTILL_AGG, "aggregate", str(jp), "--out-dir", str(Path(td) / "out")).stdout)
+            self.assertEqual(len(agg["omission_candidates"]), 1)
+
+    def test_23_unified_cli_propose_lifecycle_and_market_trends(self) -> None:
+        r_help = run_py(CLI_ENTRY, "--help")
+        self.assertEqual(r_help.returncode, 0)
+        for sub in ("write", "review", "distill", "eval", "gate", "state"):
+            self.assertIn(sub, r_help.stdout)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "drafts").mkdir()
+            (root / "patterns").mkdir()
+            (root / "patterns" / "P-01.json").write_text(
+                json.dumps({"id": "P-01", "lifecycle": {"used_count": 0, "review_cited_count": 0, "author_override_count": 0, "consecutive_pass_rounds": 0}}),
+                encoding="utf-8",
+            )
+            dr = root / "drafts" / "c1.md"
+            dr.write_text("陆远把备用手电电量压到百分之二十。陆远翻开药盒背面，发现一张秘密纸条。\n", encoding="utf-8")
+            out_d = root / "drafts" / "c1_delta.md"
+            rp = run_py(CLI_ENTRY, "state", "propose", str(root), "--chapter", "1", "--draft", str(dr), "--out", str(out_d))
+            self.assertEqual(rp.returncode, 0, rp.stderr)
+            self.assertIn("陆远", json.loads(rp.stdout)["characters_detected"])
+            ra = run_py(CLI_ENTRY, "state", "apply", str(root), str(out_d), "--confirm", "--patterns-dir", str(root / "patterns"), "--used-patterns", "P-01")
+            self.assertEqual(ra.returncode, 0, ra.stderr)
+            self.assertEqual(json.loads((root / "patterns" / "P-01.json").read_text(encoding="utf-8"))["lifecycle"]["used_count"], 1)
+
+        trends = [p for p in (SKILL_ROOT / "market" / "trends").glob("*.md") if p.name != "README.md"]
+        self.assertGreaterEqual(len(trends), 1)
+        for ag in ("reviewer.md", "reader-tester.md", "bookkeeper.md"):
+            self.assertTrue((SKILL_ROOT / "docs" / "agents" / ag).exists())
+
+    def test_24_real_distill_summary_and_license_candidates(self) -> None:
+        summary = json.loads((SKILL_ROOT / "distill" / "DISTILL_SUMMARY.json").read_text(encoding="utf-8"))
+        self.assertGreaterEqual(summary["books_distilled"], 60)
+        self.assertGreaterEqual(summary["active_after_holdout"], 10)
+        self.assertGreater(summary["holdout_overall_hit_rate"], summary["holdout_random_baseline"])
+        self.assertTrue((SKILL_ROOT / "LICENSE.candidate").exists())
+        self.assertFalse((SKILL_ROOT / "LICENSE").exists(), "LICENSE 候选文件尚未经作者确认启用")
+        self.assertTrue((SKILL_ROOT / "licenses" / "MIT-cangjie-skill.txt").exists())
+        self.assertTrue((SKILL_ROOT / "licenses" / "MIT-nuwa-skill.txt").exists())
 
     def test_13_readme_metrics_match_reality(self) -> None:
         readme = (SKILL_ROOT / "README.md").read_text(encoding="utf-8")

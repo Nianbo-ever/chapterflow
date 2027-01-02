@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""ChapterFlow v0.5.0 — 章节切分骨架生成与抽取 JSONL 强校验工具（只读输入、零外部依赖）。
-
-职责边界：
-  - 语义抽取由模型按 distill/EXTRACT_PROTOCOL.md 执行；
-  - 本脚本负责按章切分生成 JSONL 骨架，并对填好的 JSONL 做必填字段与枚举合法性校验。
+"""ChapterFlow v0.6.0 — 章节多格式切分骨架生成与五路抽取 JSONL 强校验工具（只读输入、零外部依赖）。
 
 Exit codes:
   0 OK | 1 VALIDATION_FAIL | 2 BAD_ARGS | 3 IO_ERROR
@@ -22,6 +18,7 @@ from count_words import count_prose
 
 VALID_POSITIONINGS = ("入局", "推进", "兑现", "喘息", "反转", "高潮")
 VALID_HOOK_TYPES = ("crisis_hook", "anomaly_hook", "reversal_hook", "benefit_hook", "relation_hook", "none")
+VALID_INCREMENT_TYPES = ("推翻", "加深", "新增")
 
 REQUIRED_FIELDS = (
     "book_id",
@@ -37,8 +34,10 @@ REQUIRED_FIELDS = (
     "pattern_mechanism",
 )
 
-CHAPTER_SPLIT_RE = re.compile(
-    r"(?m)^(?:#{1,3}\s*)?(?:第\s*[0-9０-９零〇一二两三四五六七八九十百千万]+\s*[章回节]|Chapter\s+\d+)[^\r\n]*$"
+# 兼容主流与非标准网文分章标题：第X章 / 1.第1章 / 001、xxx / 序章 / 楔子 / Chapter N
+CHAPTER_SPLIT_RES = (
+    re.compile(r"(?m)^[ \t]*(?:#{1,3}[ \t]*)?(?:(?:\d+[.、\s]+)?第[ \t]*[0-9０-９零〇一二两三四五六七八九十百千万]+[ \t]*[章回节幕]|Chapter[ \t]+\d+)[^\r\n]{0,60}$"),
+    re.compile(r"(?m)^[ \t]*(?:0*\d{1,4})[.、\s]+[^\r\n]{1,35}$"),
 )
 
 
@@ -49,6 +48,53 @@ def _configure_utf8() -> None:
                 stream.reconfigure(encoding="utf-8", errors="replace")
             except Exception:
                 pass
+
+
+def split_book_chapters(raw_text: str) -> list[tuple[int, str, str]]:
+    """多格式智能切分全书章节，返回 [(章序号, 章节标题, 章节正文)]；极端无标题文本自动按 3000 字切片。"""
+    norm = raw_text.replace("\r\n", "\n").replace("\r", "\n")
+    # 跳过常见 txt 头部元数据标记
+    body_start = norm.find("------章节内容开始-------")
+    if body_start != -1:
+        norm = norm[body_start + len("------章节内容开始-------"):]
+
+    best_matches: list[re.Match[str]] = []
+    for rx in CHAPTER_SPLIT_RES:
+        ms = list(rx.finditer(norm))
+        if len(ms) >= 5:
+            best_matches = ms
+            break
+        if len(ms) > len(best_matches):
+            best_matches = ms
+
+    if len(best_matches) >= 3:
+        chapters: list[tuple[int, str, str]] = []
+        for idx, m in enumerate(best_matches):
+            start = m.end()
+            end = best_matches[idx + 1].start() if idx + 1 < len(best_matches) else len(norm)
+            heading = m.group(0).strip().lstrip("#").strip()
+            body = norm[start:end].strip()
+            if len(body) >= 120:
+                chapters.append((len(chapters) + 1, heading, body))
+        if len(chapters) >= 3:
+            return chapters
+
+    # 兜底：无明显章节标记时按约 3000 字自然段边界切分
+    paras = [p.strip() for p in re.split(r"\n\s*\n+", norm) if p.strip()]
+    if not paras:
+        paras = [ln.strip() for ln in norm.splitlines() if ln.strip()]
+    chapters = []
+    buf: list[str] = []
+    buf_len = 0
+    for p in paras:
+        buf.append(p)
+        buf_len += len(p)
+        if buf_len >= 3000:
+            chapters.append((len(chapters) + 1, f"自动切片第{len(chapters)+1}章", "\n\n".join(buf)))
+            buf, buf_len = [], 0
+    if buf:
+        chapters.append((len(chapters) + 1, f"自动切片第{len(chapters)+1}章", "\n\n".join(buf)))
+    return chapters
 
 
 def _make_skeleton_record(book_id: str, chapter_no: int, title: str, text: str) -> dict:
@@ -72,7 +118,10 @@ def _make_skeleton_record(book_id: str, chapter_no: int, title: str, text: str) 
             "name": "",
             "trigger_condition": "",
             "action_sequence": [],
+            "expected_outcome": "",
             "emotion_effect": "",
+            "increment_type": "",
+            "prior_ref": "",
         },
     }
 
@@ -89,18 +138,9 @@ def build_skeletons(input_path: Path, book_id: str) -> list[dict]:
         records.sort(key=lambda r: r["chapter"])
         return records
 
-    raw = read_text_strict(input_path).replace("\r\n", "\n")
-    matches = list(CHAPTER_SPLIT_RE.finditer(raw))
-    if not matches:
-        records.append(_make_skeleton_record(book_id, 1, input_path.stem, raw))
-        return records
-
-    for idx, m in enumerate(matches):
-        start = m.end()
-        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(raw)
-        heading = m.group(0).strip().lstrip("#").strip()
-        body = raw[start:end].strip()
-        records.append(_make_skeleton_record(book_id, idx + 1, heading, body))
+    raw = read_text_strict(input_path)
+    for ch_no, heading, body in split_book_chapters(raw):
+        records.append(_make_skeleton_record(book_id, ch_no, heading, body))
     return records
 
 
@@ -118,18 +158,10 @@ def validate_record(rec: dict, lineno: int) -> list[dict]:
     if "chapter" in rec and (not isinstance(rec["chapter"], int) or rec["chapter"] <= 0):
         errors.append({"line": lineno, "field": "chapter", "message": "chapter 必须为正整数"})
     if "positioning" in rec and rec["positioning"] not in VALID_POSITIONINGS:
-        errors.append({
-            "line": lineno,
-            "field": "positioning",
-            "message": f"非法定位枚举 {rec['positioning']!r}，允许: {VALID_POSITIONINGS}",
-        })
+        errors.append({"line": lineno, "field": "positioning", "message": f"非法定位枚举 {rec['positioning']!r}"})
     for hk in ("opening_hook_type", "cliffhanger_hook_type"):
         if hk in rec and rec[hk] not in VALID_HOOK_TYPES:
-            errors.append({
-                "line": lineno,
-                "field": hk,
-                "message": f"非法钩子枚举 {rec[hk]!r}，允许: {VALID_HOOK_TYPES}",
-            })
+            errors.append({"line": lineno, "field": hk, "message": f"非法钩子枚举 {rec[hk]!r}"})
     if "emotion_intensity" in rec:
         ei = rec["emotion_intensity"]
         if not isinstance(ei, int) or isinstance(ei, bool) or not (1 <= ei <= 5):
@@ -150,6 +182,12 @@ def validate_record(rec: dict, lineno: int) -> list[dict]:
                     errors.append({"line": lineno, "field": f"pattern_mechanism.{pf}", "message": f"缺少机制字段: {pf}"})
             if "action_sequence" in pm and not isinstance(pm["action_sequence"], list):
                 errors.append({"line": lineno, "field": "pattern_mechanism.action_sequence", "message": "必须为列表"})
+            if "increment_type" in pm and pm["increment_type"] not in ("", *VALID_INCREMENT_TYPES):
+                errors.append({
+                    "line": lineno,
+                    "field": "pattern_mechanism.increment_type",
+                    "message": f"非法增量类型 {pm['increment_type']!r}，允许: {VALID_INCREMENT_TYPES}",
+                })
 
     return errors
 
@@ -184,13 +222,13 @@ def validate_jsonl_file(path: Path) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     _configure_utf8()
-    parser = argparse.ArgumentParser(description="ChapterFlow v0.5.0 蒸馏抽取骨架与校验工具")
+    parser = argparse.ArgumentParser(description="ChapterFlow v0.6.0 蒸馏抽取骨架与校验工具")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_sk = sub.add_parser("skeleton", help="按章切分输入，输出章级 JSONL 骨架")
     p_sk.add_argument("input_path", help="章节目录或合集文本路径")
     p_sk.add_argument("--book-id", default="book_01", help="书目代号")
-    p_sk.add_argument("--out", help="输出 JSONL 文件路径（省略则打印到 stdout）")
+    p_sk.add_argument("--out", help="输出 JSONL 文件路径")
 
     p_val = sub.add_parser("validate", help="校验抽取 JSONL 的字段齐全性与枚举合法性")
     p_val.add_argument("jsonl_file", help="待校验的 JSONL 文件路径")

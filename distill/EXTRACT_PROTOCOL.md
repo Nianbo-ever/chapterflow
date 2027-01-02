@@ -1,74 +1,59 @@
-# 章节结构抽取规程（Extract Protocol）
+# 五路并行章节结构抽取规程（Extract Protocol v0.6）
 
 > **职责边界**：
-> - **模型负责**：通读单章文本，按本规程逐字段做出有原句依据的语义判定，填入 JSONL 记录；
-> - **脚本负责**：`scripts/distill_extract.py` 负责切章骨架与字段/枚举强校验；`scripts/distill_aggregate.py` 负责跨章聚合、分布统计与成卡门槛检验。  
-> **版权底线**：抽取记录只留抽象机制、结构动作与章号定位，严禁向对标模式卡复制第三方原文句子或角色专名。
+> - **模型 / 本地结构抽取器负责**：按本规程「五路视角」逐章完成有据可查的抽象提取，合并为单条 JSONL 记录；
+> - **脚本负责**：`scripts/distill_extract.py` 切章骨架与字段/枚举强校验；`scripts/distill_aggregate.py` 三重验证、跨书合并、冲突保留与遗漏扫描。  
+> **版权底线**：仅存抽象机制、量化特征与章号定位，**严禁写入任何原书句子、具体桥段细节或角色专名**。
 
 ---
 
-## 一、章级 JSONL 必填字段规范
+## 一、五路分工视角（支持子代理并行，否则单上下文分五遍过）
 
-每行对应 1 章，必须为合法 JSON 对象：
+| 路线 | 专注维度 | 专属检查清单 | 写入字段 |
+|---|---|---|---|
+| **1. 钩子路** | 点开率 × 追读率 | 前三段是否抛出异常/危机/矛盾？章末三段是否裂开新悬念？排除旁白泄气收尾 | `opening_hook_type`, `cliffhanger_hook_type` |
+| **2. 兑现路** | 完读率 | 本章是否有压迫→筹码→反制/收益的现场落地？预期落差是否成立？ | `has_payoff`, `payoff_summary`（纯抽象描述） |
+| **3. 人物路** | 完读率 | 出场人物是否发生不可逆状态/立场/资源变化？对手是否按最优解施压？ | `character_state_changes`（去专名抽象状态） |
+| **4. 信息路** | 完读率 × 追读率 | 本章证实了哪条旧悬念？新裂开了哪条具体疑问？两者严格分开 | `info_revealed`, `new_questions`（纯抽象描述） |
+| **5. 节奏路** | 全指标 | 本章定位属于哪类？情绪强度 1–5 落在哪档？归属哪种可复用抽象机制及相对先验的增量？ | `positioning`, `emotion_intensity`, `emotion_arc`, `pattern_mechanism` |
+
+---
+
+## 二、章级 JSONL 标准记录与必填字段
+
+每行对应 1 章，必须为合法 JSON 对象（严禁含角色专名与原书句子）：
 ```json
 {
-  "book_id": "sample_book_01",
+  "book_id": "book_01",
   "chapter": 1,
   "positioning": "入局",
   "opening_hook_type": "anomaly_hook",
   "cliffhanger_hook_type": "crisis_hook",
   "emotion_intensity": 4,
-  "emotion_arc": "压抑->警惕->反制解气->新悬念",
+  "emotion_arc": "异常压境->试探博弈->局部反制->新危机",
   "has_payoff": true,
-  "payoff_summary": "用预留防冻辣椒水击退门外试探掠夺者",
-  "info_revealed": ["502住户已盯上主角囤货"],
-  "new_questions": ["零下三十五度顶楼水箱为何未冻"],
-  "character_state_changes": ["陆远消耗半瓶工业辣椒水"],
+  "payoff_summary": "利用已有物理环境漏洞反制试探者并夺得先机",
+  "info_revealed": ["封闭规则存在可被利用的判定盲区"],
+  "new_questions": ["幕后规则制定者为何设置矛盾条款"],
+  "character_state_changes": ["主角消耗关键应急道具并暴露部分底牌"],
   "pattern_mechanism": {
-    "name": "隔门试探反制",
-    "trigger_condition": "密闭安全屋遭遇外人道德绑架与破门试探",
-    "action_sequence": ["先藏住屋内核实优势", "用低成本预设机关当场反击", "借对手退却暴露新线索"],
-    "emotion_effect": "从压迫焦虑转为冷静掌控感"
+    "name": "规则盲区反制",
+    "trigger_condition": "密闭空间遭遇不对称规则压迫与限时倒计时",
+    "action_sequence": ["先验证规则字面边界", "再诱导对手先触碰惩罚条件", "最后借规则反噬夺回主动权"],
+    "expected_outcome": "高概率触发反转钩子或智力爽点兑现",
+    "emotion_effect": "从窒息压迫转为智商掌控感",
+    "increment_type": "加深",
+    "prior_ref": "对照先验#2：不靠战力硬拼，而是借规则字面夹缝借力打力"
   }
 }
 ```
 
 ---
 
-## 二、逐字段判定标准与正反例
+## 三、枚举与判定标准（严禁越界）
 
-### 1. 章节定位枚举（`positioning`）
-仅允许：`入局` / `推进` / `兑现` / `喘息` / `反转` / `高潮`。
-
-### 2. 钩子类型枚举（`opening_hook_type` & `cliffhanger_hook_type`）
-仅允许以下 6 个枚举值：
-- `crisis_hook`（危机钩）：直接生死/资源/暴露倒计时压到眼前；
-- `anomaly_hook`（异常钩）：违背常识或规则的细微异象引发强烈好奇；
-- `reversal_hook`（反转钩）：前文笃定的事实或身份突然翻面；
-- `benefit_hook`（收益诱惑钩）：高价值回报/筹码近在眼前但伴随高风险；
-- `relation_hook`（关系裂痕钩）：信任对象露出背叛迹象或立场剧变；
-- `none`（无有效钩子）：平稳过场或泄气旁白收尾。
-- **反例（误判为钩子）**：“他关灯睡了，心里觉得明天会更难” → 应判 `none`。
-- **正例（`anomaly_hook`）**：“零下四十度断电三周的封闭区，暖气管里却传来两短一长求救敲击” → 判 `anomaly_hook`。
-
-### 3. 情绪强度 `1–5` 锚定描述（`emotion_intensity`）
-- **1（平缓日常）**：纯信息铺垫、盘点或低张力日常过渡；
-- **2（轻度试探）**：出现轻微摩擦、疑点或口头暗讽，尚无实质损失风险；
-- **3（明确施压）**：对手实质出招或资源受阻，主角必须动手应对；
-- **4（高强度翻转/兑现）**：筹码亮出、局面当场逆转或面临直接生死/身份危机；
-- **5（卷级大高潮）**：多条伏笔汇流、不可逆重大代价或彻底打破旧格局。
-
-### 4. 兑现点认定条件（`has_payoff` & `payoff_summary`）
-- 仅当**前文已建立的压迫、期待或悬念在本章通过具体现场动作获得可感知的回报/翻盘**时，`has_payoff` 才为 `true`；
-- **反例**：主角脑内盘算“等明天我就收拾他” → 未落地，判 `false`。
-- **正例**：主角拿出提前拍下的车库封条照片逼得老钱当场原价交药 → 判 `true`。
-
-### 5. 信息释放（`info_revealed`）与新悬念（`new_questions`）区分
-- `info_revealed`：本章**已经向主角/读者证实**的新事实（回答了旧疑问）；
-- `new_questions`：本章**新裂开、尚未解答**的具体疑问；
-- **反例**：把“主角觉得事情不简单”写进 `new_questions`（空泛无具体指向）。
-- **正例**：`info_revealed`: `["老钱卖的是过期头孢"]`；`new_questions`: `["药盒夹层值班卡提到的七号冷库活人是谁"]`。
-
-### 6. 人物状态变化记录规则（`character_state_changes`）
-- 只记录**不可逆或会延续到下章的状态变化**（伤势、位置大转移、关键消耗品增减、关系破裂、新获得的关键认知）；
-- 一次性微动作（如“皱了皱眉”“喝了口水”）不入记录。
+1. **章节定位（`positioning`）**：`入局` / `推进` / `兑现` / `喘息` / `反转` / `高潮`。
+2. **钩子类型（`opening_hook_type` & `cliffhanger_hook_type`）**：`crisis_hook` / `anomaly_hook` / `reversal_hook` / `benefit_hook` / `relation_hook` / `none`。
+3. **情绪强度（`emotion_intensity`）**：`1`（平缓日常） / `2`（轻度试探） / `3`（明确施压） / `4`（高强度翻转或兑现） / `5`（卷级大高潮）。
+4. **增量类型（`increment_type`）**：`推翻` / `加深` / `新增`（必填，对照 `PRIOR_CHECK.md` 先验条目）。
+5. **去专名底线**：`payoff_summary`、`info_revealed`、`new_questions`、`character_state_changes`、`pattern_mechanism` 全部使用抽象角色代称（如“主角”“对手”“规则执行者”“同伴”），严禁出现原书人名、地名与原句。

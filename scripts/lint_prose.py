@@ -65,6 +65,31 @@ EMOTION_TELLING_RE = re.compile(
     r"(?:愤怒|绝望|恐惧|震惊|悲伤|委屈|得意|欣喜|安心|无力|焦虑|紧张)|"
     r"(?:一种|一股)难以言喻的[\u4e00-\u9fff]{2,6}(?:涌上心头|席卷全身|蔓延开来))"
 )
+# v0.6.0 新增 7 类结构招式软警告（全部原创规则，不替作者决定文体）
+PARALLEL_TRIAD_RE = re.compile(
+    r"(?:(?:没有[^，。！？\n]{1,10}[，、]){2}没有[^，。！？\n]{1,10}|"
+    r"(?:只有[^，。！？\n]{1,10}[，、]){2}只有[^，。！？\n]{1,10}|"
+    r"(?:不再[^，。！？\n]{1,10}[，、]){2}不再[^，。！？\n]{1,10}|"
+    r"一是为了[^，。！？\n]{2,12}[，；]二是为了[^，。！？\n]{2,12}[，；]三是为了[^，。！？\n]{2,12})"
+)
+ADJECTIVE_STACKING_RE = re.compile(
+    r"(?:[\u4e00-\u9fff]{2,4}的){3,}[\u4e00-\u9fff]{1,4}"
+)
+PSYCH_TELLING_RE = re.compile(
+    r"(?:(?:他|她)(?:心里|心中|内心)(?:暗暗|默默)?(?:想道|盘算着|明白|清楚|知道|暗道)[，：:]|"
+    r"(?:他|她)深知(?:如果|只要|一旦|这|此刻)[^，。！？\n]{3,20})"
+)
+ENV_CLICHE_RE = re.compile(
+    r"(?:月光如水|夜幕悄然降临|微风拂过脸庞|夕阳西下染红|乌云密布压得人喘不过气|寒风呼啸着刮过|灯光昏暗摇曳)"
+)
+DIALOGUE_TAG_BLOAT_RE = re.compile(
+    r"(?:冷笑着|愤怒地|轻声地|缓缓地|淡淡地|冰冷地|不屑地|焦急地|沉声地)(?:开口)?(?:说道|回答道|大喊道|质问道|反问道)"
+)
+MULTI_EXCLAM_RE = re.compile(r"[！!]{2,}")
+SUMMARY_ENDING_RE = re.compile(
+    r"(?:一切才刚刚开始|更大的(?:风暴|危机|阴谋|考验)正在(?:逼近|展开|等待)|"
+    r"(?:他|她)不知道的是[，,]|这注定是一个不眠之夜|未来的路还很长|真正的(?:较量|考验)才刚刚开始)"
+)
 
 
 def _configure_utf8() -> None:
@@ -246,6 +271,65 @@ def lint_text(
             "samples": telling_hits[:3],
         })
 
+    # v0.6.0 新增 7 类结构招式软警告
+    parallel_hits = [m.group(0) for m in PARALLEL_TRIAD_RE.finditer(cleaned)]
+    if parallel_hits:
+        soft_warnings.append({
+            "code": "PARALLEL_TRIAD",
+            "message": f"检出 {len(parallel_hits)} 处排比三连招式，建议拆为具体动作递进",
+            "samples": parallel_hits[:3],
+        })
+
+    adj_hits = [m.group(0) for m in ADJECTIVE_STACKING_RE.finditer(cleaned)]
+    if adj_hits:
+        soft_warnings.append({
+            "code": "ADJECTIVE_STACKING",
+            "message": f"检出 {len(adj_hits)} 处连续形容词堆砌，建议精简为单一精准物理特征",
+            "samples": adj_hits[:3],
+        })
+
+    psych_hits = [m.group(0) for m in PSYCH_TELLING_RE.finditer(cleaned)]
+    if psych_hits:
+        soft_warnings.append({
+            "code": "PSYCH_TELLING",
+            "message": f"检出 {len(psych_hits)} 处心理直述句，建议改用视线、停顿或微动作带出判断",
+            "samples": psych_hits[:3],
+        })
+
+    env_hits = [m.group(0) for m in ENV_CLICHE_RE.finditer(cleaned)]
+    if env_hits:
+        soft_warnings.append({
+            "code": "ENV_CLICHE",
+            "message": f"检出 {len(env_hits)} 处环境描写套话，建议替换为服务当下冲突的局部感官细节",
+            "samples": env_hits[:3],
+        })
+
+    tag_hits = [m.group(0) for m in DIALOGUE_TAG_BLOAT_RE.finditer(cleaned)]
+    if tag_hits:
+        soft_warnings.append({
+            "code": "DIALOGUE_TAG_BLOAT",
+            "message": f"检出 {len(tag_hits)} 处冗余对话副词标签，建议删去副词改用动作衔接台词",
+            "samples": tag_hits[:3],
+        })
+
+    exclam_count = cleaned.count("！") + cleaned.count("!")
+    multi_exclam = MULTI_EXCLAM_RE.findall(cleaned)
+    exclam_overuse = bool(multi_exclam) or (total_words >= 300 and (exclam_count * 1000.0 / total_words) > 15.0)
+    if exclam_overuse:
+        soft_warnings.append({
+            "code": "EXCLAMATION_OVERUSE",
+            "message": f"感叹号偏密或连用（总计 {exclam_count} 个，连用 {len(multi_exclam)} 处），建议用短句与动词替代感叹号撑情绪",
+        })
+
+    tail_window = "\n".join(paragraphs[-2:]) if paragraphs else ""
+    summary_end_hits = [m.group(0) for m in SUMMARY_ENDING_RE.finditer(tail_window)]
+    if summary_end_hits:
+        soft_warnings.append({
+            "code": "SUMMARY_ENDING",
+            "message": f"章末检出 {len(summary_end_hits)} 处总结/预告式泄气收尾，建议改落具体画面或异常细节",
+            "samples": summary_end_hits[:3],
+        })
+
     guard_stats = None
     if original_text is not None:
         g_errs, guard_stats = _check_deletion_guard(original_text, text, max_delete_ratio=max_delete_ratio)
@@ -265,6 +349,13 @@ def lint_text(
                 "synonym_triad": len(triad_hits),
                 "officialese_dialectic": len(dialectic_hits),
                 "emotion_telling": len(telling_hits),
+                "parallel_triad": len(parallel_hits),
+                "adjective_stacking": len(adj_hits),
+                "psych_telling": len(psych_hits),
+                "env_cliche": len(env_hits),
+                "dialogue_tag_bloat": len(tag_hits),
+                "exclamation_overuse": int(exclam_overuse),
+                "summary_ending": len(summary_end_hits),
             },
         },
         "deletion_guard": guard_stats,

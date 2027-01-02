@@ -1,58 +1,48 @@
-# ChapterFlow v0.5.0
+# ChapterFlow v0.6.0
 
-**定位**：面向番茄、起点、晋江等中文商业网文连载的全流程创作 Skill（零外部依赖）。  
-**商业公式**：**点开率**（扫榜/书名/简介/前三段钩子）× **完读率**（节奏/兑现/喘息/事实账/人味）× **追读率**（章末钩子/3–5 章核心循环/情绪翻转）。  
-**最高设计原则**：**少限制、多描述**——硬限制只守三类（安全底线 / 事实账 / 防未来泄漏与硬门控），其余全部写成具体正向描述，不设机械配额。
+> **单点核心卖点：带先验增量筛与留出验证的中文商业网文蒸馏管线**——不靠空泛“写得更有张力”的常识提示词，而是从真实爆款对标书与作者自有样本中，通过「先验清单 → 五路并行抽取 → 三重验证成卡 → 跨书合并/冲突保留 → 留出验证自动淘汰 → 稀疏 BM25 + MMR 自动组装」闭环，把可验证的商业机制直接送进每一章的执笔决策点（零原文入库、零角色专名、零外部依赖）。
 
----
-
-## 4 模式骨架与指标责任
-1. **构思（[modes/conceive.md](modes/conceive.md)）** → **点开率 + 追读率**：`market/` 开书前扫榜、`author-profile.md` 跨项目偏好继承与三层冷启动问答、书名简介、黄金三章、卷纲、场景卡、模式卡检索与旧稿导入。
-2. **执笔（[modes/write.md](modes/write.md)）** → **完读率 + 钩子落地**：先过 `gate_check.py` 门控，再由 `assemble_pack.py` 一键组装 ≤6000 字正向包（上章结尾 800–1200 字原文 + 台账投影 + BM25 模式卡 + MMR 锚段 + 场景卡 + 正向清单 + 题材/平台卡）；**严禁加载 `modes/review.md` 与 `craft/mistake-log.md`**。
-3. **审稿（[modes/review.md](modes/review.md)）** → **完读率 + 追读率守门**：必须换未参与执笔的独立新鲜眼上下文；`PASS` 须无硬伤且引原句证明情绪翻转或信息释放；`REVISE` 只重写最弱一场最多两轮；过审确认后入账 `state/story_state.json` 并投影台账。
-4. **精修（[modes/polish.md](modes/polish.md)）** → **完读率终检**：`lint_prose.py` 套话 + 三类结构招式软警告 + 删除比例与整段删除保护；未装 `humanizer-zh` 时本地兜底。
+### 60 本书全量实测蒸馏数据（2027-01-02，真实跑出）
+- **蒸馏规模**：60 本中文商业网文（训练集 **2,591 章**[每本开篇 30 章 + 中段完整大高潮段落]，留出验证集 **857 章**[严格取每本最后 20% 章节不参与蒸馏]）
+- **三重验证成卡**：**14 张**通过三重验证（证据 + 预测力 + 非显而易见），增量分布：**新增 4 / 加深 7 / 推翻 3**
+- **留出验证实测**：**整体命中率 `71.72%` vs 随机基线 `50.79%`（`+20.93%`）**；**11 张** `active` 模式卡留存稀疏检索池，3 张未跑赢基线自动降级为 `observe`
+- **版权与隔离核查**：原书目录已加入 `.gitignore`，仓库内零原文句子、零角色专名
 
 ---
 
-## 核心脚本（全部零外部依赖）
+## 全流程商业闭环（点开率 × 完读率 × 追读率）
+**最高原则**：**少限制、多描述**——硬限制只守三类（安全底线 / 事实账 / 防未来泄漏与硬门控），其余一律用详细正向画面与成品读感驱动，不设机械配额。
+
+1. **构思（[modes/conceive.md](modes/conceive.md)）** → **点开率 + 追读率**：`market/` 每周扫榜规程 + 7 题材 60 书实测趋势卡、`author-profile.md` 跨项目偏好继承与三层冷启动问答、书名简介、黄金三章、卷纲、场景卡、稀疏模式卡检索与旧稿导入。
+2. **执笔（[modes/write.md](modes/write.md)）** → **完读率 + 钩子落地**：先过 `gate` 硬门控，再由 `chapterflow.py write` 一键组装 ≤6,000 字正向包（上章结尾 800–1200 字原文 + 单一事实源台账投影 + 稀疏 BM25 模式卡 + MMR 锚段 + 题材/平台包 + 正向清单）；**严禁加载 `modes/review.md` 与 `craft/mistake-log.md`**。
+3. **审稿（[modes/review.md](modes/review.md)）** → **完读率 + 追读率守门**：独立新鲜眼上下文（三角色标准规程见 `docs/agents/`）；`PASS` 须无硬伤且引原句证明情绪翻转或信息释放；`REVISE` 只重写最弱一场最多两轮；过审后半自动提取候选变更，作者确认入账 `state/story_state.json` 并同步更新模式卡生命周期计数。
+4. **精修（[modes/polish.md](modes/polish.md)）** → **完读率终检**：`lint_prose.py` 套话 + 10 类结构招式软警告 + 删除比例与整段删除保护；未装 `humanizer-zh` 时本地兜底。
+
+---
+
+## 统一 CLI 入口（全部零外部依赖）
 ```bash
-# 1. 硬门控（scene-confirmed / review-pass / delta-confirmed）与执笔包一键组装
-python scripts/gate_check.py check <PROJECT_DIR> --chapter 5 --stage write
-python scripts/assemble_pack.py <PROJECT_DIR> --chapter 5 --scene-card drafts/ch05_scene.md --out drafts/ch05_write_pack.md
-
-# 2. 结构化故事状态入账（单一事实源 story_state.json -> 投影 ledger/*.md）、信念查询与遗忘提醒
-python scripts/merge_memory.py apply <PROJECT_DIR> drafts/ch05_delta.md --confirm
-python scripts/merge_memory.py query-belief <PROJECT_DIR> --character "陆远"
-python scripts/merge_memory.py check-stale <PROJECT_DIR> --chapter 5
-
-# 3. 蒸馏管线：切章骨架校验 -> 跨章聚合与成卡门槛 -> BM25 检索 -> 留出验证自动降级
-python scripts/distill_extract.py validate drafts/raw_extract.jsonl
-python scripts/distill_aggregate.py aggregate drafts/raw_extract.jsonl --out-dir <PROJECT_DIR>/distill
-python scripts/pattern_index.py search <PROJECT_DIR>/distill/patterns --query "兑现 打脸"
-python scripts/distill_validate.py <PROJECT_DIR>/distill/patterns drafts/holdout.jsonl --demote
-
-# 4. 体检、分布指纹与改稿回流闭环
-python scripts/count_words.py <PROJECT_DIR>/drafts/ch05.md
-python scripts/lint_prose.py <PROJECT_DIR>/drafts/ch05_polished.md --compare-original <PROJECT_DIR>/drafts/ch05.md
-python scripts/style_fingerprint.py extract ch01.md ch02.md ch03.md > distill/author/style-fingerprint.json
-python scripts/feedback_loop.py record <PROJECT_DIR> --chapter 5 --draft drafts/ch05.md --edited chapters/ch05.md
-
-# 5. A/B/C 三组盲测一键组装与客观指标汇总（主观分强制留空 TBD）
-python scripts/eval_run.py prepare <PROJECT_DIR> --scenario-file eval/scenarios/apocalypse.md --out-dir drafts/eval_01
+python scripts/chapterflow.py --help
+python scripts/chapterflow.py gate check <PROJECT_DIR> --chapter 5 --stage write
+python scripts/chapterflow.py write <PROJECT_DIR> --chapter 5 --scene-card drafts/ch05_scene.md --out drafts/ch05_write_pack.md
+python scripts/chapterflow.py review lint drafts/ch05_polished.md --compare-original drafts/ch05.md
+python scripts/chapterflow.py distill search distill/patterns --query "兑现 打脸" --positioning 兑现
+python scripts/chapterflow.py state propose <PROJECT_DIR> --chapter 5 --draft drafts/ch05.md --out drafts/ch05_delta.md
+python scripts/chapterflow.py state apply <PROJECT_DIR> drafts/ch05_delta.md --confirm --patterns-dir distill/patterns --used-patterns P-11
+python scripts/chapterflow.py eval prepare <PROJECT_DIR> --scenario-file eval/scenarios/apocalypse.md --out-dir drafts/eval_01
 ```
 
 ---
 
-## 实测结构指标（v0.5.0，脚本自动核验）
-- **可加载 Skill 文件数**：**69 个**（含 `.gitignore`，不含 `.git` 与 `__pycache__`）
-- **入口 [SKILL.md](SKILL.md)**：**26 行 / 1,901 字符**
-- **自带回归测试**：`python tests/test_chapterflow.py`（**19/19 通过**）
+## 实测结构指标（v0.6.0，脚本自动核验）
+- **可加载 Skill 文件数**：**352 个**（含 60 本书纯抽象蒸馏档案与 `.gitignore`，不含 `.git` 与 `__pycache__`）
+- **入口 [SKILL.md](SKILL.md)**：**26 行 / 1,843 字符**
+- **自带回归测试**：`python tests/test_chapterflow.py`（**24/24 通过**）
 
-目录结构：`modes/`（4 模式）· `market/`（4 份扫榜与选题决策）· `cards/`（9 张能力卡）· `templates/`（8 模板）· `ledger/`（4 张投影台账与说明）· `distill/`（抽取规程与三类产物管线）· `craft/`（4 份心法/正向清单/错题本）· `packs/`（6 份题材卡 + 3 份平台包）· `eval/`（A/B/C 三组盲测与 9 卡场景集）· `docs/`（[REFERENCES.md](docs/REFERENCES.md) 溯源登记）· `scripts/`（13 脚本）· `tests/`（19 项自动化测试）。
+目录结构：`modes/`（4 模式）· `market/`（扫榜规程 + 7 题材实测趋势卡）· `cards/`（13 张 ≥1000 字能力卡）· `packs/`（12 份题材卡 + 3 份平台包，全 ≥900 字）· `templates/`（8 模板）· `ledger/`（4 张投影台账）· `distill/`（先验增量筛 + 五路抽取规程 + 60 书抽象档案 + 11 active 模式卡）· `craft/`（4 份心法/正向清单/审稿错题本）· `eval/`（A/B/C 三组盲测与 9 卡场景集）· `docs/`（`agents/` 三角色规程 + [REFERENCES.md](docs/REFERENCES.md) 12 来源溯源）· `licenses/`（MIT 参考许可原文）· `scripts/`（14 脚本，含统一 CLI `chapterflow.py`）· `tests/`（24 项自动化测试）。
 
 ---
 
-## 安全底线、参考溯源与评测声明
-- 三类硬限制见 [SKILL.md](SKILL.md)；全部参考仓库机制与独立实现差异登记于 [docs/REFERENCES.md](docs/REFERENCES.md)。
-- 真实写作质量提升须由作者按 [eval/README.md](eval/README.md) 亲自盲读裁定，严禁 AI 代填主观分。
-- 本仓库当前未签入开源 `LICENSE`，**保留所有权利，不可分发/不可商用**（见 [NOTICE.md](NOTICE.md)）。
+## 许可与开源状态声明
+- 根目录已准备 MIT 协议候选文件 [LICENSE.candidate](LICENSE.candidate)，**尚未正式启用**，等待作者最终确认后再重命名为 `LICENSE`（详见 [NOTICE.md](NOTICE.md)）。
+- 全部 12 个参考开源项目的机制来源与差异登记于 [docs/REFERENCES.md](docs/REFERENCES.md)；所有主观盲读分须由作者按 [eval/README.md](eval/README.md) 亲自填写，严禁 AI 代填。

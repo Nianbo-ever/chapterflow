@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""ChapterFlow v0.5.0 — 样本风格分布指纹提取、区间偏差校验与改稿 diff 分析工具（只读、零外部依赖）。
+"""ChapterFlow v0.6.0 — 文风八维分布指纹提取、题材基线增量筛与区间偏差校验工具（零外部依赖）。
 
-设计变更（v0.5.0）：
-  - 移除高频词统计，改为分位数分布区间（P10/P25/P50/P75/P90）与句法节奏指标；
-  - 偏差判定仅在新章指标落出基线分布区间外时才发出温和提醒，不替作者锁死文体；
-  - 严禁保存第三方原文或专名。
+八维分布指标（全输出分布区间，不输出词频碎片）：
+  1. 句长分布（sentence_words）
+  2. 段长分布（paragraph_words）
+  3. 对话占比分布（dialogue_ratio）
+  4. 情感色调分布（词典法：冷峻/紧张/幽默/温情）
+  5. 意象词类分布（物理器械/自然气候/身体感官/社会器物）
+  6. 人物称谓习惯（人称代词密度 / 职业身份称谓密度）
+  7. 句式复杂度（短句比 / 长句比 / 逗号密度 / 复句连接词密度）
+  8. 段落节奏曲线（前/中/后三段均段长相对曲线）
 
 Exit codes:
   0 OK | 2 BAD_ARGS | 3 IO_ERROR
@@ -25,6 +30,26 @@ from count_words import count_segment_words, read_text_strict, split_semantic_pa
 from lint_prose import AI_CLICHES, DIALOGUE_RE
 
 SENTENCE_SPLIT_RE = re.compile(r"[。！？!?…]+")
+
+# 词典法：情感色调（四类）
+TONE_LEXICON = {
+    "cold_grim": ("冰冷", "死寂", "铁锈", "血腥", "冷笑", "僵硬", "漆黑", "阴冷", "残骸", "冷酷", "麻木"),
+    "tense_urgent": ("急促", "猛地", "骤然", "警报", "倒计时", "来不及", "冲进", "扑来", "嘶吼", "紧盯", "呼吸"),
+    "humorous_light": ("吐槽", "嘿嘿", "乐了", "离谱", "无语", "翻白眼", "调侃", "扯淡", "笑死", "顺手"),
+    "warm_tender": ("热气", "温暖", "轻声", "笑着", "安心", "温柔", "热粥", "暖意", "柔软", "笑意"),
+}
+
+# 词典法：意象词类（四类）
+IMAGERY_LEXICON = {
+    "mechanical_tech": ("铁门", "齿轮", "电路", "屏幕", "芯片", "扳手", "警报", "金属", "管道", "发动机", "电线"),
+    "nature_weather": ("暴雨", "寒风", "积雪", "乌云", "雷声", "雾气", "阳光", "夜色", "山风", "霜"),
+    "body_sensory": ("呼吸", "指节", "喉结", "心跳", "额头", "瞳孔", "耳膜", "掌心", "脊椎", "太阳穴"),
+    "social_daily": ("房租", "合同", "账本", "便利店", "物业", "钞票", "发票", "外卖", "电话", "工牌"),
+}
+
+PRONOUN_RE = re.compile(r"[他她它我你咱]")
+ROLE_TITLE_RE = re.compile(r"(?:队长|主任|经理|老板|师傅|保安|医生|警官|老爷|大人|师兄|掌门|站长|主管|大妈|老头)")
+CLAUSE_CONNECTOR_RE = re.compile(r"(?:因为|所以|但是|虽然|不过|然而|如果|只要|除非|于是|否则|尽管)")
 
 
 def _configure_utf8() -> None:
@@ -64,6 +89,30 @@ def _distribution_summary(values: list[float]) -> dict:
     }
 
 
+def _lexicon_distribution(text: str, lexicon: dict[str, tuple[str, ...]]) -> dict[str, float]:
+    counts = {k: sum(text.count(w) for w in words) for k, words in lexicon.items()}
+    total = sum(counts.values())
+    if total == 0:
+        return {k: 0.0 for k in lexicon}
+    return {k: round(v / total, 3) for k, v in counts.items()}
+
+
+def _para_rhythm_curve(para_words: list[int]) -> dict[str, float]:
+    n = len(para_words)
+    if n == 0:
+        return {"open": 0.0, "mid": 0.0, "end": 0.0}
+    if n < 3:
+        m = round(statistics.mean(para_words), 1)
+        return {"open": m, "mid": m, "end": m}
+    a = max(1, n // 3)
+    b = max(a + 1, (2 * n) // 3)
+    return {
+        "open": round(statistics.mean(para_words[:a]), 1),
+        "mid": round(statistics.mean(para_words[a:b]), 1),
+        "end": round(statistics.mean(para_words[b:]), 1),
+    }
+
+
 def analyze_single_text(text: str) -> dict:
     cleaned = strip_non_prose(text)
     paragraphs = split_semantic_paragraphs(cleaned)
@@ -72,6 +121,7 @@ def analyze_single_text(text: str) -> dict:
 
     sent_words: list[int] = []
     comma_total = 0
+    connector_total = 0
     for p in paragraphs:
         for seg in SENTENCE_SPLIT_RE.split(p):
             s = seg.strip()
@@ -79,11 +129,13 @@ def analyze_single_text(text: str) -> dict:
             if w > 0:
                 sent_words.append(w)
                 comma_total += s.count("，") + s.count(",")
+                connector_total += len(CLAUSE_CONNECTOR_RE.findall(s))
 
     sent_n = len(sent_words)
     short_sent_ratio = round(sum(1 for w in sent_words if w <= 12) / sent_n, 3) if sent_n else 0.0
     long_sent_ratio = round(sum(1 for w in sent_words if w >= 35) / sent_n, 3) if sent_n else 0.0
     comma_per_sentence = round(comma_total / sent_n, 3) if sent_n else 0.0
+    connector_per_sentence = round(connector_total / sent_n, 3) if sent_n else 0.0
 
     exclam_q_count = cleaned.count("！") + cleaned.count("!") + cleaned.count("？") + cleaned.count("?")
     emotion_punct_ratio = round(exclam_q_count / sent_n, 3) if sent_n else 0.0
@@ -93,6 +145,9 @@ def analyze_single_text(text: str) -> dict:
 
     cliche_count = sum(cleaned.count(c) for c in AI_CLICHES)
     cliche_per_1k = round(cliche_count * 1000.0 / total_words, 2) if total_words > 0 else 0.0
+
+    pronoun_per_1k = round(len(PRONOUN_RE.findall(cleaned)) * 1000.0 / total_words, 2) if total_words else 0.0
+    role_title_per_1k = round(len(ROLE_TITLE_RE.findall(cleaned)) * 1000.0 / total_words, 2) if total_words else 0.0
 
     return {
         "pure_words": total_words,
@@ -105,8 +160,16 @@ def analyze_single_text(text: str) -> dict:
             "short_sentence_ratio": short_sent_ratio,
             "long_sentence_ratio": long_sent_ratio,
             "comma_per_sentence": comma_per_sentence,
+            "connector_per_sentence": connector_per_sentence,
             "emotion_punct_ratio": emotion_punct_ratio,
         },
+        "tone_distribution": _lexicon_distribution(cleaned, TONE_LEXICON),
+        "imagery_distribution": _lexicon_distribution(cleaned, IMAGERY_LEXICON),
+        "addressing_habits": {
+            "pronoun_per_1k": pronoun_per_1k,
+            "role_title_per_1k": role_title_per_1k,
+        },
+        "para_rhythm_curve": _para_rhythm_curve(para_words),
         "ai_cliche_per_1k": cliche_per_1k,
         "_para_words": para_words,
         "_sent_words": sent_words,
@@ -120,7 +183,18 @@ def _band(vals: list[float], pad: float) -> list[float]:
     return [lo, hi]
 
 
-def extract_fingerprint(files: list[Path], avoid_words: list[str] | None = None) -> dict:
+def _mean_dict(dicts: list[dict[str, float]]) -> dict[str, float]:
+    if not dicts:
+        return {}
+    keys = dicts[0].keys()
+    return {k: round(statistics.mean(d[k] for d in dicts), 3) for k in keys}
+
+
+def extract_fingerprint(
+    files: list[Path],
+    avoid_words: list[str] | None = None,
+    genre_baseline: dict | None = None,
+) -> dict:
     if not files:
         raise ValueError("至少需要提供 1 个样本章节（推荐作者满意的 3–5 章）")
     per_file = [analyze_single_text(read_text_strict(f)) for f in files]
@@ -133,11 +207,18 @@ def extract_fingerprint(files: list[Path], avoid_words: list[str] | None = None)
     short_ratios = [item["syntax_rhythm"]["short_sentence_ratio"] for item in per_file]
     long_ratios = [item["syntax_rhythm"]["long_sentence_ratio"] for item in per_file]
     comma_dens = [item["syntax_rhythm"]["comma_per_sentence"] for item in per_file]
+    conn_dens = [item["syntax_rhythm"]["connector_per_sentence"] for item in per_file]
     emo_ratios = [item["syntax_rhythm"]["emotion_punct_ratio"] for item in per_file]
     cliche_rates = [item["ai_cliche_per_1k"] for item in per_file]
 
-    return {
-        "schema": "chapterflow.style_fingerprint.v2",
+    tone_mean = _mean_dict([it["tone_distribution"] for it in per_file])
+    imagery_mean = _mean_dict([it["imagery_distribution"] for it in per_file])
+    addr_mean = _mean_dict([it["addressing_habits"] for it in per_file])
+    curve_mean = _mean_dict([it["para_rhythm_curve"] for it in per_file])
+
+    out = {
+        "schema": "chapterflow.style_fingerprint.v3",
+        "dimensions": 8,
         "sample_count": len(files),
         "sample_names": [f.name for f in files],
         "distributions": {
@@ -152,11 +233,57 @@ def extract_fingerprint(files: list[Path], avoid_words: list[str] | None = None)
             "short_sentence_ratio": _band(short_ratios, pad=0.12),
             "long_sentence_ratio": _band(long_ratios, pad=0.10),
             "comma_per_sentence": _band(comma_dens, pad=0.45),
+            "connector_per_sentence": _band(conn_dens, pad=0.20),
             "emotion_punct_ratio": _band(emo_ratios, pad=0.15),
             "ai_cliche_per_1k": [0.0, round(max(cliche_rates) + 1.0, 2)],
         },
+        "eight_dim_profile": {
+            "1_sentence_words_mean": round(statistics.mean(avg_sents), 2),
+            "2_paragraph_words_mean": round(statistics.mean(avg_paras), 2),
+            "3_dialogue_ratio_mean": round(statistics.mean(dlg_ratios), 3),
+            "4_tone_distribution": tone_mean,
+            "5_imagery_distribution": imagery_mean,
+            "6_addressing_habits": addr_mean,
+            "7_syntax_complexity": {
+                "short_sentence_ratio": round(statistics.mean(short_ratios), 3),
+                "long_sentence_ratio": round(statistics.mean(long_ratios), 3),
+                "comma_per_sentence": round(statistics.mean(comma_dens), 3),
+                "connector_per_sentence": round(statistics.mean(conn_dens), 3),
+            },
+            "8_para_rhythm_curve": curve_mean,
+        },
         "avoid_words": avoid_words or [],
     }
+
+    # A 类增量筛：对比题材基线，只保留显著偏差维度，无偏差维度不入风格卡
+    if genre_baseline is not None:
+        gb_bands = genre_baseline.get("rhythm_bands", {})
+        cur_means = {
+            "avg_para_words": out["eight_dim_profile"]["2_paragraph_words_mean"],
+            "avg_sentence_words": out["eight_dim_profile"]["1_sentence_words_mean"],
+            "dialogue_ratio": out["eight_dim_profile"]["3_dialogue_ratio_mean"],
+            "short_sentence_ratio": out["eight_dim_profile"]["7_syntax_complexity"]["short_sentence_ratio"],
+            "comma_per_sentence": out["eight_dim_profile"]["7_syntax_complexity"]["comma_per_sentence"],
+        }
+        sig_dev: dict[str, dict] = {}
+        filtered_out: list[str] = []
+        for k, v in cur_means.items():
+            if k not in gb_bands:
+                continue
+            lo, hi = float(gb_bands[k][0]), float(gb_bands[k][1])
+            if v < lo:
+                sig_dev[k] = {"value": v, "genre_band": [lo, hi], "direction": "低于题材均值"}
+            elif v > hi:
+                sig_dev[k] = {"value": v, "genre_band": [lo, hi], "direction": "高于题材均值"}
+            else:
+                filtered_out.append(k)
+        out["increment_filter"] = {
+            "significant_deviations": sig_dev,
+            "filtered_no_deviation": filtered_out,
+            "write_to_style_card": bool(sig_dev),
+        }
+
+    return out
 
 
 def compare_against_baseline(baseline_data: dict, chapter_path: Path) -> dict:
@@ -173,6 +300,7 @@ def compare_against_baseline(baseline_data: dict, chapter_path: Path) -> dict:
         "short_sentence_ratio": ch["syntax_rhythm"]["short_sentence_ratio"],
         "long_sentence_ratio": ch["syntax_rhythm"]["long_sentence_ratio"],
         "comma_per_sentence": ch["syntax_rhythm"]["comma_per_sentence"],
+        "connector_per_sentence": ch["syntax_rhythm"]["connector_per_sentence"],
         "emotion_punct_ratio": ch["syntax_rhythm"]["emotion_punct_ratio"],
         "ai_cliche_per_1k": ch["ai_cliche_per_1k"],
     }
@@ -203,7 +331,6 @@ def compare_against_baseline(baseline_data: dict, chapter_path: Path) -> dict:
 
 
 def analyze_diff_feedback(draft_path: Path, edited_path: Path) -> dict:
-    """计算初稿与作者修改稿的改动率与节奏变化，供回流闭环判定。"""
     draft_clean = strip_non_prose(read_text_strict(draft_path))
     edited_clean = strip_non_prose(read_text_strict(edited_path))
     d_stats = analyze_single_text(draft_clean)
@@ -229,12 +356,13 @@ def analyze_diff_feedback(draft_path: Path, edited_path: Path) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     _configure_utf8()
-    parser = argparse.ArgumentParser(description="ChapterFlow v0.5.0 风格分布指纹提取与区间偏差校验")
+    parser = argparse.ArgumentParser(description="ChapterFlow v0.6.0 文风八维分布指纹与增量筛工具")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_ext = sub.add_parser("extract", help="从作者满意的 3–5 章样本提取分布指纹")
+    p_ext = sub.add_parser("extract", help="从作者自有样本提取八维分布指纹（可选对比题材基线做增量筛）")
     p_ext.add_argument("files", nargs="+", help="样本章节文件路径")
     p_ext.add_argument("--avoid", action="append", default=[], help="自定义禁用词（可多次传入）")
+    p_ext.add_argument("--genre-baseline", help="可选题材平均基线指纹 JSON，开启 A 类增量筛")
     p_ext.add_argument("--json", action="store_true", help="输出 JSON")
 
     p_cmp = sub.add_parser("compare", help="对比新章是否落出基线分布区间")
@@ -250,7 +378,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.cmd == "extract":
-            res = extract_fingerprint([Path(f) for f in args.files], avoid_words=args.avoid)
+            gb = json.loads(read_text_strict(Path(args.genre_baseline))) if args.genre_baseline else None
+            res = extract_fingerprint([Path(f) for f in args.files], avoid_words=args.avoid, genre_baseline=gb)
         elif args.cmd == "compare":
             base = json.loads(read_text_strict(Path(args.baseline_json)))
             res = compare_against_baseline(base, Path(args.chapter_file))

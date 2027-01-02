@@ -1,0 +1,36 @@
+{
+  "schema": "chapterflow.rhythm_band.v2",
+  "book_count": 60,
+  "chapter_count": 2591,
+  "batch_date": "2027-01-02",
+  "emotion_intensity_band": [
+    2,
+    4
+  ],
+  "emotion_intensity_mean": 2.95,
+  "payoff_chapter_ratio": 0.337,
+  "positioning_distribution": {
+    "入局": 744,
+    "反转": 320,
+    "兑现": 238,
+    "推进": 568,
+    "喘息": 520,
+    "高潮": 201
+  },
+  "opening_hook_distribution": {
+    "benefit_hook": 211,
+    "anomaly_hook": 1229,
+    "none": 493,
+    "crisis_hook": 410,
+    "reversal_hook": 173,
+    "relation_hook": 75
+  },
+  "cliffhanger_hook_distribution": {
+    "anomaly_hook": 1279,
+    "none": 437,
+    "crisis_hook": 402,
+    "relation_hook": 77,
+    "reversal_hook": 172,
+    "benefit_hook": 224
+  }
+}
