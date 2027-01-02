@@ -60,16 +60,22 @@ TABLE_SECTIONS = {
         "title": "# 主角推测清单与证实状态（Protagonist Hypotheses）",
         "headers": ["编号", "推测内容", "依据来源", "证实状态", "更新章"],
     },
+    "时间锚": {
+        "target": "ledger/time-anchor.md",
+        "title": "# 时间锚台账（Time Anchor — 防今晚/明晚时间线错位）",
+        "headers": ["当前日期", "时段", "距核心事件天数", "更新章"],
+    },
     "章节记录": {
         "target": "ledger/chapter-history.md",
-        "title": "# 连载场景类型、空间扩张、误判与释放当量记录（Chapter History）",
-        "headers": ["章号", "场景类型", "释放等级", "主要对手", "空间区", "误判类型", "备注"],
+        "title": "# 连载场景类型、文武节奏、空间扩张、误判与释放当量记录（Chapter History）",
+        "headers": ["章号", "场景类型", "释放等级", "主要对手", "空间区", "误判类型", "文武", "备注"],
     },
 }
 
 SCENE_TYPES = ("隔门", "外出", "群像", "行动", "交易")
 RELEASE_TIERS = ("止损型", "获利型", "压制型")
 MISJUDGMENT_TYPES = ("无", "信息误判", "时机误判", "人心误判", "代价低估")
+PACE_MODES = ("文", "武")
 
 LIST_SECTIONS = {
     "不可逆事件": "memory/timeline.md",
@@ -81,7 +87,7 @@ ALL_SECTION_KEYS = tuple(list(TABLE_SECTIONS.keys()) + list(LIST_SECTIONS.keys()
 CHAPTER_NUM_RE = re.compile(r"(?:第\s*(\d+)\s*[章回节]|ch(?:apter)?[_\-\s]*0*(\d+)|\b(\d+)\b)", re.I)
 HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 TABLE_SEP_RE = re.compile(r"^\|[\s\-:|]+\|$")
-HEADER_FIRST_CELLS = {"人物", "角色", "姓名", "编号", "ID", "资源/道具", "资源", "道具", "位置对象", "章号"}
+HEADER_FIRST_CELLS = {"人物", "角色", "姓名", "编号", "ID", "资源/道具", "资源", "道具", "位置对象", "章号", "当前日期"}
 
 
 def _configure_utf8() -> None:
@@ -145,6 +151,7 @@ def _empty_state() -> dict:
         "props": {},
         "spatial": {},
         "activity_radius": [],
+        "time_anchor": {"date": "", "period": "", "days_since_event": "", "updated_chapter": 0},
         "protagonist_hypotheses": {},
         "chapter_history": [],
     }
@@ -332,21 +339,38 @@ def _apply_buckets_to_state(state: dict, chapter_label: str, ch_no: int | None, 
             "updated_chapter": _extract_first_int(cols[4]) or ch_val,
         }
 
-    # 9. 连载章节记录（场景类型 + 释放等级 + 空间区 + 误判类型，兼容 5 列与 7 列）
+    # 8.5 时间锚（日期/时段/距核心事件天数，防今晚/明晚时间线错位）
+    for row in buckets.get("时间锚", []):
+        cols = (_split_md_row(row) + [""] * 4)[:4]
+        state["time_anchor"] = {
+            "date": cols[0],
+            "period": cols[1],
+            "days_since_event": cols[2],
+            "updated_chapter": _extract_first_int(cols[3]) or ch_val,
+        }
+
+    # 9. 连载章节记录（场景类型 + 释放等级 + 空间区 + 误判类型 + 文武，兼容 5/7/8 列）
     hist_by_ch = {int(h["chapter"]): h for h in state.get("chapter_history", []) if h.get("chapter")}
     for row in buckets.get("章节记录", []):
         raw_cols = _split_md_row(row)
         rec_ch = _extract_first_int(raw_cols[0]) if raw_cols else None
         rec_ch = rec_ch or ch_val
         if rec_ch > 0:
-            if len(raw_cols) >= 7:
+            if len(raw_cols) >= 8:
                 loc_zone = raw_cols[4]
                 mis_type = raw_cols[5] or "无"
+                pace_mode = raw_cols[6] or ""
+                note = raw_cols[7]
+            elif len(raw_cols) >= 7:
+                loc_zone = raw_cols[4]
+                mis_type = raw_cols[5] or "无"
+                pace_mode = ""
                 note = raw_cols[6]
             else:
                 padded = (raw_cols + [""] * 5)[:5]
                 loc_zone = ""
                 mis_type = "无"
+                pace_mode = ""
                 note = padded[4]
             padded_head = (raw_cols + [""] * 4)[:4]
             hist_by_ch[rec_ch] = {
@@ -356,6 +380,7 @@ def _apply_buckets_to_state(state: dict, chapter_label: str, ch_no: int | None, 
                 "opponent": padded_head[3],
                 "location_zone": loc_zone,
                 "misjudgment_type": mis_type,
+                "pace_mode": pace_mode,
                 "note": note,
             }
             if loc_zone and loc_zone not in state["activity_radius"]:
@@ -465,6 +490,20 @@ def project_state_to_ledgers(root: Path, state: dict) -> list[str]:
         ]
         _write_table("ledger/hypotheses.md", TABLE_SECTIONS["主角推测"]["title"], TABLE_SECTIONS["主角推测"]["headers"], rows)
 
+    ta = state.get("time_anchor") or {}
+    if any(ta.get(k) for k in ("date", "period", "days_since_event")):
+        _write_table(
+            "ledger/time-anchor.md",
+            TABLE_SECTIONS["时间锚"]["title"],
+            TABLE_SECTIONS["时间锚"]["headers"],
+            [[
+                ta.get("date", ""),
+                ta.get("period", ""),
+                ta.get("days_since_event", ""),
+                f"第 {ta.get('updated_chapter', 0)} 章" if ta.get("updated_chapter") else "",
+            ]],
+        )
+
     if state.get("chapter_history"):
         rows = [
             [
@@ -474,6 +513,7 @@ def project_state_to_ledgers(root: Path, state: dict) -> list[str]:
                 h.get("opponent", ""),
                 h.get("location_zone", ""),
                 h.get("misjudgment_type", "无"),
+                h.get("pace_mode", ""),
                 h.get("note", ""),
             ]
             for h in state["chapter_history"]
@@ -548,6 +588,7 @@ def apply_memory_delta(project_dir: Path, delta_path: Path, confirm: bool) -> di
         "state_file": "state/story_state.json" if (confirm and buckets) else None,
         "projected_ledgers": projected_files,
         "updates": planned_updates,
+        "audit_warnings": _audit_delta_evidence(buckets),
     }
 
 
@@ -786,25 +827,45 @@ def _update_pattern_lifecycle(
     return updated
 
 
+def _audit_delta_evidence(buckets: dict[str, list[str]]) -> list[dict]:
+    """v0.6.7 状态更新自动对账：检查关键资源/道具账增减是否带正文依据句（引号或「依据:」），无依据报警。"""
+    ev_re = re.compile(r"(?:依据[：:]|原文[：:]|[“「][^”」]{2,}[”」])")
+    warnings: list[dict] = []
+    for sec in ("关键资源", "道具账"):
+        for row in buckets.get(sec, []):
+            cols = _split_md_row(row)
+            joined = " ".join(cols[1:])
+            if not ev_re.search(joined):
+                warnings.append({
+                    "code": "MISSING_EVIDENCE_QUOTE",
+                    "section": sec,
+                    "item": cols[0] if cols else row[:20],
+                    "message": f"[{sec}] 条目「{cols[0] if cols else ''}」缺少正文依据句（需含「依据:」或正文原句引号），请核对防账目漏差",
+                })
+    return warnings
+
+
 def check_rotation_and_release(
     project_dir: Path,
     next_scene_type: str | None = None,
     next_release_tier: str | None = None,
     next_location_zone: str | None = None,
     next_misjudgment_type: str | None = None,
+    next_pace_mode: str | None = None,
 ) -> dict:
-    """检查场景轮换、释放配比、地图扩张（每5章>=1新空间、同空间连续<=2）与误判去套路（每3章1-2次、同类连续<=1）。"""
+    """检查场景轮换、文武节奏、释放配比、地图扩张与误判去套路。"""
     root = project_dir.resolve(strict=True)
     state = load_story_state(root)
     history = list(state.get("chapter_history", []))
     simulated = list(history)
-    if any((next_scene_type, next_release_tier, next_location_zone, next_misjudgment_type)):
+    if any((next_scene_type, next_release_tier, next_location_zone, next_misjudgment_type, next_pace_mode)):
         simulated.append({
             "chapter": (history[-1]["chapter"] + 1) if history else 1,
             "scene_type": next_scene_type or "",
             "release_tier": next_release_tier or "",
             "location_zone": next_location_zone or "",
             "misjudgment_type": next_misjudgment_type or "无",
+            "pace_mode": next_pace_mode or "",
         })
 
     warnings: list[dict] = []
@@ -871,6 +932,23 @@ def check_rotation_and_release(
                 "message": "连续 3 章均安排主角误判（配额为每 3 章 1–2 次，防套路化），建议本章改为无误判并用代价或对手强招撑张力",
             })
 
+    # 5. 文武节奏：文戏连续 <= 2 章；压制型释放至少一半靠武戏（行动）实现
+    if len(simulated) >= 3:
+        ptail3 = [x.get("pace_mode", "").strip() for x in simulated[-3:]]
+        if ptail3 == ["文", "文", "文"]:
+            warnings.append({
+                "code": "WEN_STREAK",
+                "message": "文戏（谈判/对账/登记）已连续 3 章（上限 ≤2 章），本章必须强制切换为「武」（行动/冲突/物资变动）",
+            })
+    sup_chapters = [x for x in simulated if x.get("release_tier") == "压制型" and x.get("pace_mode") in PACE_MODES]
+    if len(sup_chapters) >= 2:
+        wu_sup = sum(1 for x in sup_chapters if x.get("pace_mode") == "武")
+        if (wu_sup / len(sup_chapters)) < 0.5:
+            warnings.append({
+                "code": "SUPPRESS_NEEDS_ACTION",
+                "message": f"压制型释放中武戏占比仅 {wu_sup}/{len(sup_chapters)}（<50%），至少一半压制型须靠行动实现而非纯嘴炮对账",
+            })
+
     mis_dist: dict[str, int] = {}
     for item in simulated:
         mt = item.get("misjudgment_type", "无") or "无"
@@ -885,16 +963,20 @@ def check_rotation_and_release(
         "MAP_EXPANSION_DUE",
         "MISJUDGMENT_REPEAT",
         "MISJUDGMENT_OVERUSE",
+        "WEN_STREAK",
+        "SUPPRESS_NEEDS_ACTION",
     }
     return {
         "history_count": len(history),
         "recent_history": history[-5:],
         "activity_radius": state.get("activity_radius", []),
+        "time_anchor": state.get("time_anchor", {}),
         "misjudgment_distribution": mis_dist,
         "next_scene_type": next_scene_type,
         "next_release_tier": next_release_tier,
         "next_location_zone": next_location_zone,
         "next_misjudgment_type": next_misjudgment_type,
+        "next_pace_mode": next_pace_mode,
         "ok": not any(w["code"] in blocking_codes for w in warnings),
         "warnings": warnings,
         "unverified_hypotheses": [
@@ -948,6 +1030,7 @@ def main(argv: list[str] | None = None) -> int:
     p_rot.add_argument("--next-release-tier", choices=RELEASE_TIERS, help="计划中的下一章释放等级")
     p_rot.add_argument("--next-location-zone", help="计划中的下一章空间区（如 本栋楼/地下B2/邻栋/街道）")
     p_rot.add_argument("--next-misjudgment-type", choices=MISJUDGMENT_TYPES, help="计划中的下一章误判类型")
+    p_rot.add_argument("--next-pace-mode", choices=PACE_MODES, help="计划中的下一章文武标签（文/武）")
     p_rot.add_argument("--json", action="store_true", help="输出 JSON")
 
     args = parser.parse_args(argv)
@@ -979,6 +1062,7 @@ def main(argv: list[str] | None = None) -> int:
                 next_release_tier=args.next_release_tier,
                 next_location_zone=args.next_location_zone,
                 next_misjudgment_type=args.next_misjudgment_type,
+                next_pace_mode=args.next_pace_mode,
             )
         else:
             res = check_stale_ledgers(

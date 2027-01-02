@@ -149,6 +149,11 @@ def _render_state_projection(root: Path) -> tuple[str, str]:
             lines.append("【主角未证实推测清单（未经剧情证实严禁写成事实）】")
             for hid, h in unverified.items():
                 lines.append(f"- {hid}：{h.get('claim','')}（依据:{h.get('evidence','')}｜未证实）")
+        ta = st.get("time_anchor") or {}
+        if any(ta.get(k) for k in ("date", "period", "days_since_event")):
+            lines.append(
+                f"【时间锚（严守今晚/明晚一致性）】日期:{ta.get('date','')}｜时段:{ta.get('period','')}｜距核心事件:{ta.get('days_since_event','')}"
+            )
         if st.get("activity_radius"):
             lines.append(f"【主角已解锁活动半径】{' → '.join(st['activity_radius'])}")
         if st.get("chapter_history"):
@@ -183,8 +188,31 @@ def _detect_scene_type(scene_text: str) -> str:
     return "隔门"
 
 
-def _build_jit_context_card(scene_type: str) -> tuple[str, list[str]]:
-    """v0.6.5 上下文工程：按场景类型即时精选最小高信号片段（物理速查相关条目 + 统一段均带 + 锚点配额 + 对手三问 + 1-2 典型例）。"""
+def _extract_location_zone(scene_text: str) -> str | None:
+    m = re.search(r"空间区[^\n：:]*[：:]\s*([^\n（(|]+)", scene_text[:700])
+    return m.group(1).strip().strip("`*") if m else None
+
+
+def _is_new_space_chapter(root: Path, scene_text: str) -> tuple[bool, str | None]:
+    zone = _extract_location_zone(scene_text)
+    if "新空间" in scene_text[:400]:
+        return True, zone or "新空间"
+    if not zone:
+        return False, None
+    state_path = root / "state" / "story_state.json"
+    if state_path.exists() and is_within_root(root, state_path):
+        try:
+            st = load_story_state(root)
+            radius = st.get("activity_radius", [])
+            if radius and zone not in radius:
+                return True, zone
+        except Exception:
+            pass
+    return False, zone
+
+
+def _build_jit_context_card(scene_type: str, is_new_space: bool = False) -> tuple[str, list[str]]:
+    """v0.6.7 上下文工程：按场景类型即时精选 + humanizer(MIT) 去AI味规程 + 新空间首章全量物理速查注入。"""
     phys_snippets = {
         "隔门": ("物理速查[门锁/递物尺寸]", "防盗链门缝约8-12cm，仅可递≤7-8cm细口保温杯/袋面/卡片，禁递15cm面碗；B级锁无铺垫禁技术秒开。"),
         "交易": ("物理速查[递物尺寸/防纯砍价]", "递物严守门缝口径与低温物性；交易章必带非交易副线或冲突升级，禁整章砍价。"),
@@ -194,15 +222,20 @@ def _build_jit_context_card(scene_type: str) -> tuple[str, list[str]]:
     }
     p_tag, p_text = phys_snippets.get(scene_type, phys_snippets["隔门"])
     para_band = "35-50" if scene_type == "群像" else "35-55"
-    manifest = [p_tag, f"段均带{para_band}", "锚点配额3-5", "清点节制(只写变化量)", "误判概率制+无巧合", "压制双要件"]
+    manifest = [p_tag, f"段均带{para_band}", "贯穿意象+锚点3-5", "humanizer-MIT去AI味", "清点节制", "对手收益+无巧合"]
     lines = [
         f"- **{p_tag}**：{p_text}",
-        f"- **跨题材统一段均带**：{para_band} 字（防碎电报体）；对话占比 25%-45%。",
-        "- **清点节制**：状态账仅供写手核对；正文物资只写**变化量与见底警告**（例：“炭又少了两块，撑不到月底”），严禁单段连报 ≥4 项全量库存。",
-        "- **感官锚点配额**：每章 3-5 个（开篇/转折/章末），取材场景内物件（正例：“冷气贴脚踝像冰箱抽屉抽开一格”；禁“像刀子/破风箱”）。",
-        "- **对手三问与无巧合**：对手按「知道/想要/最优打法」行动；关键转折靠主角主动制造条件或对手最优行动副作用，禁靠巧合配合。",
-        "- **误判概率制与压制双要件**：误判每 3 章 1-2 次四类轮换（信息/时机/人心/代价低估），无误判章用代价或对手强招撑张力；压制型释放须「对手当场吃瘪 + 主角地位可见上升」同时成立。",
+        f"- **跨题材统一段均带**：{para_band} 字；对话占比 25%-45%；词汇丰富度 Distinct-2 ≥ 0.72。",
+        "- **贯穿意象与感官锚点（D1/D6）**：每章锁 1 个贯穿意象兼任氛围与冲突发动机（例：窗上水汽从雾到滴，滴水声暴露屋内取暖），落 3-5 个场景内取材锚点，禁纯装饰抒情。",
+        "- **去 AI 味规程（适配自 blader/humanizer, MIT）**：① 删“不是X而是Y”伪翻案直说事实；② 删排比三连与万能过渡（与此同时/显而易见/总而言之）；③ 删章末一句式哲理总结与抽象抒情，用具体物件或动作落笔。",
+        "- **清点节制**：状态账仅供写手核对；正文物资只写变化量与见底警告（例：“炭又少了两块”），严禁单段连报 ≥4 项全量库存。",
+        "- **对手收益与无巧合**：对手每步行动必有对其有利的收益或被迫理由，无理由配合打回；压制型释放须「对手吃瘪+主角地位上升」同时成立。",
     ]
+    if is_new_space:
+        phys_file = SKILL_ROOT / "craft" / "physics-cheatsheet.md"
+        if phys_file.exists():
+            manifest.insert(0, "新空间首章:全量物理速查")
+            lines.append("\n### 新空间首章全量物理速查（防新场景物理硬伤）\n" + read_text_strict(phys_file).strip())
     return "\n".join(lines), manifest
 
 
@@ -338,7 +371,8 @@ def assemble_write_pack(
     book_card_path = root / "book-card.md"
     book_card_text = read_text_strict(book_card_path).strip() if (book_card_path.exists() and is_within_root(root, book_card_path)) else ""
     scene_type = _detect_scene_type(scene_text)
-    jit_text, jit_manifest = _build_jit_context_card(scene_type) if include_positive else ("", [])
+    is_new_space, loc_zone = _is_new_space_chapter(root, scene_text)
+    jit_text, jit_manifest = _build_jit_context_card(scene_type, is_new_space=is_new_space) if include_positive else ("", [])
     positive_text = jit_text
 
     # 先按单项预算裁剪
@@ -347,7 +381,7 @@ def assemble_write_pack(
         {"key": "scene_card", "title": "本章单页场景卡", "source": scene_card_path.name, "text": scene_text, "cap": 1500, "tail": False, "priority": 1},
         {"key": "prev_tail", "title": "上一章结尾原文（声音连续性锚点）", "source": tail_source, "text": tail_text, "cap": tail_budget, "tail": True, "priority": 0},
         {"key": "ledger", "title": "状态台账投影（事实与信息边界）", "source": ledger_source, "text": ledger_text, "cap": ledger_budget, "tail": False, "priority": 2},
-        {"key": "positive", "title": f"即时高信号规程卡（场景类型:{scene_type}）", "source": f"jit:{scene_type}" if positive_text else "none", "text": positive_text, "cap": 800, "tail": False, "priority": 3},
+        {"key": "positive", "title": f"即时高信号规程卡（场景类型:{scene_type}）", "source": f"jit:{scene_type}" if positive_text else "none", "text": positive_text, "cap": 1800 if is_new_space else 900, "tail": False, "priority": 3},
         {"key": "book_card", "title": "书卡核心锚点", "source": "book-card.md" if book_card_text else "none", "text": book_card_text, "cap": 500, "tail": False, "priority": 4},
         {"key": "patterns", "title": "检索命中的结构模式卡", "source": patterns_source, "text": patterns_text, "cap": pattern_budget, "tail": False, "priority": 5},
         {"key": "anchors", "title": "作者自有文风锚段（MMR）", "source": anchors_source, "text": anchors_text, "cap": anchor_budget, "tail": False, "priority": 6},

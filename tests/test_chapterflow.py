@@ -1092,6 +1092,68 @@ class TestLintFingerprintAndMergeV04(unittest.TestCase):
             )
             self.assertTrue(rot_ok["ok"], rot_ok["warnings"])
 
+    def test_30_v067_d1d6_wenwu_time_anchor_new_space_and_gepa_evaluator(self):
+        """v0.6.7：意境锚点、Distinct-2<0.72、文武配比、时间锚/依据句对账、新空间全量物理与 GEPA evaluator。"""
+        import assemble_pack as ap
+        import gepa_evaluator as ge
+        import lint_prose as lp
+        import merge_memory as mm
+
+        # 1. 意境锚点 >= 5（总 35 条）+ MIT-humanizer 许可存在
+        anchors = json.loads((SKILL_ROOT / "distill" / "anchors" / "anchors.json").read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len([a for a in anchors if a.get("function") == "意境"]), 5)
+        self.assertGreaterEqual(len(anchors), 35)
+        self.assertTrue((SKILL_ROOT / "licenses" / "MIT-humanizer.txt").exists())
+
+        # 2. lint_prose.py Distinct-2 < 0.72 软警告
+        rep_low = ("他走到门边看了一眼门外，又走到门边看了一眼门外，门外一片漆黑什么也没有。" * 8) + "\n"
+        res_low = lp.lint_text(rep_low)
+        self.assertIn("LOW_DISTINCT_2", {w["code"] for w in res_low["soft_warnings"]})
+        self.assertLess(res_low["metrics"]["distinct_2"], 0.72)
+
+        # 3. 时间锚 + 文武节奏 + 依据句对账 + 新空间首章全量物理速查注入
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "drafts").mkdir()
+            d = root / "drafts" / "d.md"
+            d.write_text(
+                "- **对应章节**：第 3 章\n\n"
+                "## 时间锚\n| 当前日期 | 时段 | 距核心事件天数 | 更新章 |\n|---|---|---|---|\n| 1月14日 | 凌晨两点 | 断电第8天 | 第3章 |\n\n"
+                "## 关键资源\n| 资源/道具 | 持有人/位置 | 当前余量与状态 | 来源章 | 最近变更记录 |\n|---|---|---|---|---|\n"
+                "| 机制炭 | 陆远 | 剩7块 | 第3章 | 少两块 |\n\n"
+                "## 章节记录\n| 章号 | 场景类型 | 释放等级 | 主要对手 | 空间区 | 误判类型 | 文武 | 备注 |\n|---|---|---|---|---|---|---|---|\n"
+                "| 第1章 | 隔门 | 压制型 | 老陈 | 六号楼 | 无 | 文 | |\n"
+                "| 第2章 | 群像 | 压制型 | 周姐 | 六号楼 | 信息误判 | 文 | |\n",
+                encoding="utf-8",
+            )
+            res_app = mm.apply_memory_delta(root, d, confirm=True)
+            self.assertTrue((root / "ledger" / "time-anchor.md").exists())
+            # 缺少正文依据句触发 MISSING_EVIDENCE_QUOTE 报警
+            self.assertIn("MISSING_EVIDENCE_QUOTE", {w["code"] for w in res_app["audit_warnings"]})
+
+            # 文戏连续3章 + 压制型全靠文戏 -> 触发 WEN_STREAK 与 SUPPRESS_NEEDS_ACTION
+            rot_bad = mm.check_rotation_and_release(
+                root, next_scene_type="交易", next_release_tier="获利型",
+                next_location_zone="三号楼", next_misjudgment_type="无", next_pace_mode="文",
+            )
+            codes = {w["code"] for w in rot_bad["warnings"]}
+            self.assertIn("WEN_STREAK", codes)
+            self.assertIn("SUPPRESS_NEEDS_ACTION", codes)
+
+            # 新空间首章（空间区=北街变电站，不在 activity_radius=['六号楼'] 中）-> 全量注入 physics-cheatsheet.md
+            sc = root / "drafts" / "sc_new.md"
+            sc.write_text("# 场景卡\n- **场景类型**：外出\n- **空间区**：北街变电站\n- 极寒夜突袭变电站。\n", encoding="utf-8")
+            pack = ap.assemble_write_pack(root, chapter=3, scene_card_path=sc)
+            self.assertIn("新空间首章:全量物理速查", pack["pack_text"])
+            self.assertIn("humanizer", pack["pack_text"])
+            self.assertIn("断电第8天", pack["pack_text"])
+
+        # 4. GEPA evaluator 接口本地运行测试
+        wp_text = (SKILL_ROOT / "craft" / "write-positive.md").read_text(encoding="utf-8")
+        sc_val, side = ge.evaluate(wp_text)
+        self.assertGreater(sc_val, 0.7)
+        self.assertIn("feedback", side)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.7] - 2027-01-02 — 文笔层 D1/D6、文武节奏、时间锚与新空间物理、对手收益核查与评测口径冻结
+- **文笔层 D1/D6**：`templates/scene-card.md` 新增「贯穿意象（氛围+冲突发动机）」；`distill/anchors/anchors.json` 补齐 5 条原创「意境」范文锚点（总 35 条）；`scripts/lint_prose.py` 新增 `LOW_DISTINCT_2`（`< 0.72` 软警告）；`scripts/assemble_pack.py` 适配注入 `blader/humanizer`（MIT 署名，许可全文存 `licenses/MIT-humanizer.txt`）去 AI 味规程。
+- **文武节奏**：`scripts/merge_memory.py` `chapter_history` 与 `check-rotation` 新增 `文/武` 标签，校验 `WEN_STREAK`（文戏连续 ≤2 章）与 `SUPPRESS_NEEDS_ACTION`（压制型至少一半靠武戏实现）。
+- **执行质量**：`story_state.json` 新增 `time_anchor`（日期/时段/距事件天数）并投影 `ledger/time-anchor.md`；`assemble_pack.py` 检测新空间首章自动全量注入 `physics-cheatsheet.md`；`merge_memory.py apply` 自动对账缺少正文依据句的增减项（`MISSING_EVIDENCE_QUOTE`）。
+- **对手可信度**：`modes/review.md` 与 `templates/scene-card.md` 新增「对手收益核查（无理由配合打回）」与「对手简版信息账与误判（他以为的 vs 实际的 + 信息来源）」。
+- **评测口径冻结与 GEPA 接口**：`eval/README.md` 冻结八维整数制、硬伤确凿/疑点分报与固定评测集；新增 `scripts/gepa_evaluator.py` 预留 `optimize_anything` 评估器接口与均值/标准差统计；全量 **30/30 回归测试通过**（384 文件）。
+
 ## [0.6.6] - 2027-01-02 — 连载上限升级（压制双要件、地图扩张、清点节制、误判去套路与巧合拦截）
 - **压制级释放双要件落地**：`templates/scene-card.md`、`modes/review.md` 与 `eval/README.md` 确立压制型操作定义（对手当场吃瘪[公开失面/损失筹码/被迫让步] **且** 主角地位可见上升，缺一降级），场景卡必填三格（谁吃瘪/损失什么/主角地位差），行动级批评前置审查，审稿按定义独立复核、写手自评不算数。
 - **地图扩张规程（空间层）**：`scripts/merge_memory.py` 扩展 `location_zone` 与 `activity_radius`，`check-rotation` 校验「每 5 章至少 1 个新空间（楼外/地下/邻栋/街道）且带新势力或新规则；连续 3 章同一空间触发 `SAME_LOCATION_STREAK` 并标软伤」。

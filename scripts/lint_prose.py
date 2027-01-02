@@ -69,7 +69,9 @@ CLICHE_METAPHORS = (
 DIALOGUE_RE = re.compile(r"“[^”]*”|「[^」]*」")
 CN_PHRASE_RE = re.compile(r"[\u4e00-\u9fff]{4,6}")
 CN_ONLY_RE = re.compile(r"[\u4e00-\u9fff]+")
+TOKEN_CHAR_RE = re.compile(r"[\u4e00-\u9fffA-Za-z0-9]")
 CTRL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+MIN_DISTINCT_2 = 0.72
 
 # 结构招式类软警告正则（从单点禁词升级为招式检测，原创规则，仅作软警告不替代作者决定文体）
 SYNONYM_TRIAD_RE = re.compile(
@@ -388,6 +390,19 @@ def lint_text(
             "items": inventory_dump_hits[:4],
         })
 
+    # v0.6.7 词汇丰富度 Distinct-2 >= 0.72 软警告（同 metrics.py 字符集口径）
+    char_stream = TOKEN_CHAR_RE.findall(cleaned)
+    if len(char_stream) >= 2:
+        g2 = [char_stream[i] + char_stream[i + 1] for i in range(len(char_stream) - 1)]
+        distinct_2 = round(len(set(g2)) / len(g2), 3)
+    else:
+        distinct_2 = 0.0
+    if total_words >= 200 and distinct_2 < MIN_DISTINCT_2:
+        soft_warnings.append({
+            "code": "LOW_DISTINCT_2",
+            "message": f"词汇丰富度 Distinct-2={distinct_2:.3f} 低于下限 {MIN_DISTINCT_2:.2f}，建议替换高频复读词并补强具象动作描写",
+        })
+
     # 结构招式类软警告（仅检出具体命中样本，不替作者决定文体）
     triad_hits = [m.group(0) for m in SYNONYM_TRIAD_RE.finditer(cleaned)]
     if triad_hits:
@@ -511,6 +526,7 @@ def lint_text(
             "avg_words_per_paragraph": avg_para,
             "long_paragraphs_over_200": long_paras,
             "dialogue_ratio": dialogue_ratio,
+            "distinct_2": distinct_2,
             "ai_cliche_count": cliche_total,
             "ai_cliche_per_1k": cliche_per_1k,
             "structural_hits": {

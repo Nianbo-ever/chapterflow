@@ -303,5 +303,60 @@
     "tone": "tense_urgent",
     "source_type": "eval_original",
     "text": "他刚把门栓推死，桌沿那只剩了半口冷茶的搪瓷缸忽然轻轻一震，水面起了一圈极细的纹，像有人在楼板底下拿铁锤试探着敲钉子。三秒后，第二下震动从玄关瓷砖底下传了上来。"
+  },
+  {
+    "id": "ANC-M1",
+    "function": "意境",
+    "anchor_type": "意象发动机-窗霜融水",
+    "emotion_arc": "隐蔽暖意→滴水暴露危机",
+    "syntax_features": "贯穿意象（水汽从雾到滴）兼任氛围与暴露触发器 / 零纯装饰抒情",
+    "positioning": "推进",
+    "tone": "cold_grim",
+    "source_type": "eval_original",
+    "text": "炉火煨了半小时，阳台玻璃上那层厚霜先化成乳白水雾，很快聚成水珠顺着铝框往下淌。啪嗒一声脆响落进铁皮窗台，门外原本已经走过六零二的脚步突然停住，半秒后又折了回来。"
+  },
+  {
+    "id": "ANC-M2",
+    "function": "意境",
+    "anchor_type": "意象发动机-灯丝明灭",
+    "emotion_arc": "虚张声势→电压见底翻盘",
+    "syntax_features": "光源衰减意象同步推进心理压迫与实证倒计时",
+    "positioning": "兑现",
+    "tone": "tense_urgent",
+    "source_type": "eval_original",
+    "text": "大厅顶上那两盏白炽灯丝正一寸寸发暗，橘黄光晕缩回灯罩底下，把主座上男人的半张脸切进阴影里。就在灯丝猛地跳闪两下的刹那，他把电压跌破警戒线的红灯读数推到了桌面正中。"
+  },
+  {
+    "id": "ANC-M3",
+    "function": "意境",
+    "anchor_type": "意象发动机-铁锈与冰碴",
+    "emotion_arc": "荒芜压迫→触觉警报",
+    "syntax_features": "金属冷感与摩擦声联动环境氛围与潜行风险",
+    "positioning": "入局",
+    "tone": "cold_grim",
+    "source_type": "eval_original",
+    "text": "连廊栏杆结满灰白冰碴，手套擦上去像磨过生锈的锯条。风口卷着雪沫从破窗缝里倒灌进来，刚把地面两排脚印填平一半，远端雪地里就亮起两道慢悠悠扫过来的车灯。"
+  },
+  {
+    "id": "ANC-M4",
+    "function": "意境",
+    "anchor_type": "意象发动机-油膜反光",
+    "emotion_arc": "暗室潜伏→借物反杀",
+    "syntax_features": "地面微光意象兼伏笔与陷阱触发点 / 动作利落",
+    "positioning": "高潮",
+    "tone": "tense_urgent",
+    "source_type": "eval_original",
+    "text": "水泵间水泥斜坡上那层低温润滑油几乎看不见厚度，只在手电斜光里泛出一线极淡的暗青反光。领头那只胶底鞋刚踩上去，暗青光斑猛地一晃，整个人连带着铁棍一起朝油桶砸了过去。"
+  },
+  {
+    "id": "ANC-M5",
+    "function": "意境",
+    "anchor_type": "意象发动机-电台雪噪",
+    "emotion_arc": "片刻喘息→大局重启",
+    "syntax_features": "听觉白噪意象承接前场松弛并切入新卷悬念",
+    "positioning": "反转",
+    "tone": "cold_grim",
+    "source_type": "eval_original",
+    "text": "柴油机外壳散出一点微弱的铁腥余温，众人刚把紧绷的肩膀松下来，掌心那只旧对讲机里的电流雪噪忽然一顿。沙沙声背后，一道极冷静的陌生女声报出了城北变电站的倒计时。"
   }
 ]
