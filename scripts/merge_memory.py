@@ -65,15 +65,10 @@ TABLE_SECTIONS = {
         "title": "# 时间锚台账（Time Anchor — 防今晚/明晚时间线错位）",
         "headers": ["当前日期", "时段", "距核心事件天数", "更新章"],
     },
-    "角色档案": {
-        "target": "ledger/character-profiles.md",
-        "title": "# 主要角色深层档案（Character Profiles — 数据非规程，供 POV 启发式核查）",
-        "headers": ["角色", "核心欲望", "核心恐惧", "不可破底线", "决策启发式", "表达DNA", "内在矛盾", "更新章"],
-    },
     "章节记录": {
         "target": "ledger/chapter-history.md",
-        "title": "# 连载场景类型、文武节奏、空间扩张、误判、释放与骨架指纹记录（Chapter History）",
-        "headers": ["章号", "场景类型", "释放等级", "主要对手", "空间区", "误判类型", "文武", "骨架指纹", "备注"],
+        "title": "# 连载场景类型、文武节奏、空间扩张、误判与释放当量记录（Chapter History）",
+        "headers": ["章号", "场景类型", "释放等级", "主要对手", "空间区", "误判类型", "文武", "备注"],
     },
 }
 
@@ -157,7 +152,6 @@ def _empty_state() -> dict:
         "spatial": {},
         "activity_radius": [],
         "time_anchor": {"date": "", "period": "", "days_since_event": "", "updated_chapter": 0},
-        "character_profiles": {},
         "protagonist_hypotheses": {},
         "chapter_history": [],
     }
@@ -355,37 +349,29 @@ def _apply_buckets_to_state(state: dict, chapter_label: str, ch_no: int | None, 
             "updated_chapter": _extract_first_int(cols[3]) or ch_val,
         }
 
-    # 8.6 角色深层档案（核心欲望/恐惧/底线/决策启发式/表达DNA/内在矛盾 — 数据非规程）
-    for row in buckets.get("角色档案", []):
-        cols = (_split_md_row(row) + [""] * 8)[:8]
-        cname = cols[0]
-        if cname:
-            state["character_profiles"][cname] = {
-                "desire": cols[1],
-                "fear": cols[2],
-                "bottom_line": cols[3],
-                "decision_heuristic": cols[4],
-                "voice_dna": cols[5],
-                "inner_conflict": cols[6],
-                "updated_chapter": _extract_first_int(cols[7]) or ch_val,
-            }
-
-    # 9. 连载章节记录（兼容 5/7/8/9 列，第 8 列骨架指纹）
+    # 9. 连载章节记录（场景类型 + 释放等级 + 空间区 + 误判类型 + 文武，兼容 5/7/8 列）
     hist_by_ch = {int(h["chapter"]): h for h in state.get("chapter_history", []) if h.get("chapter")}
     for row in buckets.get("章节记录", []):
         raw_cols = _split_md_row(row)
         rec_ch = _extract_first_int(raw_cols[0]) if raw_cols else None
         rec_ch = rec_ch or ch_val
         if rec_ch > 0:
-            if len(raw_cols) >= 9:
-                loc_zone, mis_type, pace_mode, skel_fp, note = raw_cols[4], raw_cols[5] or "无", raw_cols[6] or "", raw_cols[7] or "", raw_cols[8]
-            elif len(raw_cols) >= 8:
-                loc_zone, mis_type, pace_mode, skel_fp, note = raw_cols[4], raw_cols[5] or "无", raw_cols[6] or "", "", raw_cols[7]
+            if len(raw_cols) >= 8:
+                loc_zone = raw_cols[4]
+                mis_type = raw_cols[5] or "无"
+                pace_mode = raw_cols[6] or ""
+                note = raw_cols[7]
             elif len(raw_cols) >= 7:
-                loc_zone, mis_type, pace_mode, skel_fp, note = raw_cols[4], raw_cols[5] or "无", "", "", raw_cols[6]
+                loc_zone = raw_cols[4]
+                mis_type = raw_cols[5] or "无"
+                pace_mode = ""
+                note = raw_cols[6]
             else:
                 padded = (raw_cols + [""] * 5)[:5]
-                loc_zone, mis_type, pace_mode, skel_fp, note = "", "无", "", "", padded[4]
+                loc_zone = ""
+                mis_type = "无"
+                pace_mode = ""
+                note = padded[4]
             padded_head = (raw_cols + [""] * 4)[:4]
             hist_by_ch[rec_ch] = {
                 "chapter": rec_ch,
@@ -395,7 +381,6 @@ def _apply_buckets_to_state(state: dict, chapter_label: str, ch_no: int | None, 
                 "location_zone": loc_zone,
                 "misjudgment_type": mis_type,
                 "pace_mode": pace_mode,
-                "skeleton_fp": skel_fp,
                 "note": note,
             }
             if loc_zone and loc_zone not in state["activity_radius"]:
@@ -519,22 +504,6 @@ def project_state_to_ledgers(root: Path, state: dict) -> list[str]:
             ]],
         )
 
-    if state.get("character_profiles"):
-        rows = [
-            [
-                cname,
-                p.get("desire", ""),
-                p.get("fear", ""),
-                p.get("bottom_line", ""),
-                p.get("decision_heuristic", ""),
-                p.get("voice_dna", ""),
-                p.get("inner_conflict", ""),
-                f"第 {p.get('updated_chapter', 0)} 章" if p.get("updated_chapter") else "",
-            ]
-            for cname, p in state["character_profiles"].items()
-        ]
-        _write_table("ledger/character-profiles.md", TABLE_SECTIONS["角色档案"]["title"], TABLE_SECTIONS["角色档案"]["headers"], rows)
-
     if state.get("chapter_history"):
         rows = [
             [
@@ -545,7 +514,6 @@ def project_state_to_ledgers(root: Path, state: dict) -> list[str]:
                 h.get("location_zone", ""),
                 h.get("misjudgment_type", "无"),
                 h.get("pace_mode", ""),
-                h.get("skeleton_fp", ""),
                 h.get("note", ""),
             ]
             for h in state["chapter_history"]
@@ -884,14 +852,13 @@ def check_rotation_and_release(
     next_location_zone: str | None = None,
     next_misjudgment_type: str | None = None,
     next_pace_mode: str | None = None,
-    next_skeleton_fp: str | None = None,
 ) -> dict:
-    """检查场景轮换、文武节奏、释放配比、地图扩张、误判去套路与近10章骨架指纹防重。"""
+    """检查场景轮换、文武节奏、释放配比、地图扩张与误判去套路。"""
     root = project_dir.resolve(strict=True)
     state = load_story_state(root)
     history = list(state.get("chapter_history", []))
     simulated = list(history)
-    if any((next_scene_type, next_release_tier, next_location_zone, next_misjudgment_type, next_pace_mode, next_skeleton_fp)):
+    if any((next_scene_type, next_release_tier, next_location_zone, next_misjudgment_type, next_pace_mode)):
         simulated.append({
             "chapter": (history[-1]["chapter"] + 1) if history else 1,
             "scene_type": next_scene_type or "",
@@ -899,7 +866,6 @@ def check_rotation_and_release(
             "location_zone": next_location_zone or "",
             "misjudgment_type": next_misjudgment_type or "无",
             "pace_mode": next_pace_mode or "",
-            "skeleton_fp": next_skeleton_fp or "",
         })
 
     warnings: list[dict] = []
@@ -983,17 +949,6 @@ def check_rotation_and_release(
                 "message": f"压制型释放中武戏占比仅 {wu_sup}/{len(sup_chapters)}（<50%），至少一半压制型须靠行动实现而非纯嘴炮对账",
             })
 
-    # 6. 骨架指纹防模式崩塌：与近 10 章任一骨架指纹重复自动打回
-    if next_skeleton_fp and next_skeleton_fp.strip():
-        norm_fp = next_skeleton_fp.strip()
-        recent10 = [x for x in history[-10:] if (x.get("skeleton_fp") or "").strip()]
-        dup_chs = [x["chapter"] for x in recent10 if (x.get("skeleton_fp") or "").strip() == norm_fp]
-        if dup_chs:
-            warnings.append({
-                "code": "SKELETON_REPEAT",
-                "message": f"骨架指纹「{norm_fp}」与近 10 章（第 {dup_chs} 章）重复，触发模式崩塌打回，请走 modules/innovation.md 重选远方向",
-            })
-
     mis_dist: dict[str, int] = {}
     for item in simulated:
         mt = item.get("misjudgment_type", "无") or "无"
@@ -1010,7 +965,6 @@ def check_rotation_and_release(
         "MISJUDGMENT_OVERUSE",
         "WEN_STREAK",
         "SUPPRESS_NEEDS_ACTION",
-        "SKELETON_REPEAT",
     }
     return {
         "history_count": len(history),
@@ -1077,7 +1031,6 @@ def main(argv: list[str] | None = None) -> int:
     p_rot.add_argument("--next-location-zone", help="计划中的下一章空间区（如 本栋楼/地下B2/邻栋/街道）")
     p_rot.add_argument("--next-misjudgment-type", choices=MISJUDGMENT_TYPES, help="计划中的下一章误判类型")
     p_rot.add_argument("--next-pace-mode", choices=PACE_MODES, help="计划中的下一章文武标签（文/武）")
-    p_rot.add_argument("--next-skeleton-fp", help="计划中的下一章骨架指纹（与近10章重复自动打回）")
     p_rot.add_argument("--json", action="store_true", help="输出 JSON")
 
     args = parser.parse_args(argv)
@@ -1110,7 +1063,6 @@ def main(argv: list[str] | None = None) -> int:
                 next_location_zone=args.next_location_zone,
                 next_misjudgment_type=args.next_misjudgment_type,
                 next_pace_mode=args.next_pace_mode,
-                next_skeleton_fp=args.next_skeleton_fp,
             )
         else:
             res = check_stale_ledgers(

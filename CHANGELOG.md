@@ -1,11 +1,5 @@
 # Changelog
 
-## [0.6.8] - 2027-01-02 — 模块化重构、核心瘦身、创新/卷纲按需模块、角色卡入状态账与删旧抵新
-- **核心层瘦身（≤1,500 字硬上限）**：`scripts/assemble_pack.py` 将新空间首章规程注入由 2,316 字压减为 ≤950 字高密度物理摘录，包头显式标注 `规程字数：X/1500 字` 并设硬裁剪上限；11 个核心规程文件总字数经删旧抵新净降（严格低于 v0.6.7 基线 24,845 字）。
-- **按需模块拆出**：新建 `modules/innovation.md`（每 5 章触发：声明调用 `adhd`/`brainstorming` 机制或等价手工剪掉前 3 默认骨架产 3 远方向 + 三需求/创新五维收敛 + 作者共创停点）与 `modules/volume-outline.md`（每卷约 10 章触发：阶段目标/爽点阶梯/伏笔台账，动态细纲受约束不锁死）；`merge_memory.py` 新增 `skeleton_fp` 骨架指纹登记与近 10 章重复打回（`SKELETON_REPEAT`）。
-- **角色卡入状态账（数据非规程）**：`story_state.json` 新增 `character_profiles`（欲望/恐惧/底线/决策启发式/表达DNA/内在矛盾），自动投影 `ledger/character-profiles.md` 并注入执笔包；`modes/review.md` 新增写后 POV 启发式检查与对手每 5 章 ≥1 处非功能戏核查。
-- **删旧抵新与接缝检测**：删减合并 `craft/write-positive.md`、`modes/conceive.md`、`modes/review.md` 中 4 处失效/重复规程；`scripts/lint_prose.py` 新增近邻段动作复读接缝检测 `ACTION_SEAM_REPEAT` 与多章 `check_skeleton_duplication`；全量 **31/31 回归测试通过**（386 文件）。
-
 ## [0.6.7] - 2027-01-02 — 文笔层 D1/D6、文武节奏、时间锚与新空间物理、对手收益核查与评测口径冻结
 - **文笔层 D1/D6**：`templates/scene-card.md` 新增「贯穿意象（氛围+冲突发动机）」；`distill/anchors/anchors.json` 补齐 5 条原创「意境」范文锚点（总 35 条）；`scripts/lint_prose.py` 新增 `LOW_DISTINCT_2`（`< 0.72` 软警告）；`scripts/assemble_pack.py` 适配注入 `blader/humanizer`（MIT 署名，许可全文存 `licenses/MIT-humanizer.txt`）去 AI 味规程。
 - **文武节奏**：`scripts/merge_memory.py` `chapter_history` 与 `check-rotation` 新增 `文/武` 标签，校验 `WEN_STREAK`（文戏连续 ≤2 章）与 `SUPPRESS_NEEDS_ACTION`（压制型至少一半靠武戏实现）。
