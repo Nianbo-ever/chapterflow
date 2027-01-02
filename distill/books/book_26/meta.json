@@ -1,0 +1,14 @@
+{
+  "book_id": "book_26",
+  "source_book_title": "异兽迷城",
+  "genre": "末世生存",
+  "distill_date": "2027-01-02",
+  "total_chapters": 1302,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 2371.4,
+    "avg_sentence_words": 16.3,
+    "dialogue_ratio": 0.244
+  }
+}

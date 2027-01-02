@@ -1,0 +1,14 @@
+{
+  "book_id": "book_60",
+  "source_book_title": "龙族3·黑月之潮",
+  "genre": "都市脑洞",
+  "distill_date": "2027-01-02",
+  "total_chapters": 53,
+  "train_chapter_count": 42,
+  "holdout_chapter_count": 11,
+  "style_summary": {
+    "avg_para_words": 9680.4,
+    "avg_sentence_words": 25.7,
+    "dialogue_ratio": 0.36
+  }
+}

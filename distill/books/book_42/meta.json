@@ -1,0 +1,14 @@
+{
+  "book_id": "book_42",
+  "source_book_title": "神级选择：这个御兽师有亿点生猛",
+  "genre": "都市脑洞",
+  "distill_date": "2027-01-02",
+  "total_chapters": 1,
+  "train_chapter_count": 1,
+  "holdout_chapter_count": 1,
+  "style_summary": {
+    "avg_para_words": 2869611.0,
+    "avg_sentence_words": 21.2,
+    "dialogue_ratio": 0.231
+  }
+}

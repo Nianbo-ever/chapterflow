@@ -1,0 +1,89 @@
+{
+  "id": "P-28",
+  "title": "群像高压协作硬扛强敌",
+  "trigger_condition": "绝境下主角单人无法破局必须依靠有私心的同伴",
+  "action_sequence": [
+    "①压力顶峰先写同伴的犹豫与真实保命顾虑",
+    "②凭前期攒下的利益信任或人情促成短暂生死托付",
+    "③各司其职打出一波默契配合冲破死局"
+  ],
+  "expected_outcome": "同时引爆燃点与群像情感泪点",
+  "emotion_effect": "热血托付的厚重群像张力",
+  "increment_type": "新增",
+  "prior_ref": "对照先验#3：先写私心犹疑再写托付，比无脑喊口号燃十倍",
+  "positioning": "高潮",
+  "target_hook_type": "relation_hook",
+  "frequency": 18,
+  "evidence_chapters": [
+    8,
+    22,
+    26,
+    34,
+    38,
+    45,
+    248,
+    252,
+    312,
+    449,
+    551,
+    652,
+    717,
+    800,
+    1013,
+    1286,
+    1419,
+    1420
+  ],
+  "evidence_books": [
+    "book_02",
+    "book_03",
+    "book_05",
+    "book_15",
+    "book_17",
+    "book_21",
+    "book_22",
+    "book_24",
+    "book_30",
+    "book_35",
+    "book_40",
+    "book_45",
+    "book_48",
+    "book_49",
+    "book_57"
+  ],
+  "source_books": [
+    "book_02",
+    "book_03",
+    "book_05",
+    "book_15",
+    "book_17",
+    "book_21",
+    "book_22",
+    "book_24",
+    "book_30",
+    "book_35",
+    "book_40",
+    "book_45",
+    "book_48",
+    "book_49",
+    "book_57"
+  ],
+  "batch_date": "2027-01-02",
+  "confidence": "high",
+  "lifecycle": {
+    "used_count": 0,
+    "review_cited_count": 0,
+    "author_override_count": 0,
+    "consecutive_pass_rounds": 1
+  },
+  "confidence_score": 0.25,
+  "status": "observe",
+  "triple_check": {
+    "evidence": true,
+    "predictive": false,
+    "non_obvious": true
+  },
+  "gate_reasons": [
+    "[预测力不足] action_sequence 含纯形容词或不可执行步骤: ['②凭前期攒下的利益信任或人情促成短暂生死托付']"
+  ]
+}

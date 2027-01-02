@@ -1,0 +1,14 @@
+{
+  "book_id": "book_46",
+  "source_book_title": "蛊真人",
+  "genre": "玄幻升级",
+  "distill_date": "2027-01-02",
+  "total_chapters": 1914,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 2344.0,
+    "avg_sentence_words": 20.9,
+    "dialogue_ratio": 0.183
+  }
+}

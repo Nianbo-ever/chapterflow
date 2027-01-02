@@ -1,0 +1,14 @@
+{
+  "book_id": "book_21",
+  "source_book_title": "宿命之环",
+  "genre": "规则悬疑",
+  "distill_date": "2027-01-02",
+  "total_chapters": 1181,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 2871.8,
+    "avg_sentence_words": 24.1,
+    "dialogue_ratio": 0.361
+  }
+}

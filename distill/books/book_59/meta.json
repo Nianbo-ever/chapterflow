@@ -1,0 +1,14 @@
+{
+  "book_id": "book_59",
+  "source_book_title": "龙族2·悼亡者之瞳",
+  "genre": "都市脑洞",
+  "distill_date": "2027-01-02",
+  "total_chapters": 1,
+  "train_chapter_count": 1,
+  "holdout_chapter_count": 1,
+  "style_summary": {
+    "avg_para_words": 383056.0,
+    "avg_sentence_words": 26.4,
+    "dialogue_ratio": 0.389
+  }
+}

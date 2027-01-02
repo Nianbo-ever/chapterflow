@@ -1,0 +1,14 @@
+{
+  "book_id": "book_38",
+  "source_book_title": "玄鉴仙族",
+  "genre": "玄幻升级",
+  "distill_date": "2027-01-02",
+  "total_chapters": 1676,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 1735.4,
+    "avg_sentence_words": 26.2,
+    "dialogue_ratio": 0.23
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "book_id": "book_51",
+  "source_book_title": "诸神愚戏",
+  "genre": "规则悬疑",
+  "distill_date": "2027-01-02",
+  "total_chapters": 1,
+  "train_chapter_count": 1,
+  "holdout_chapter_count": 1,
+  "style_summary": {
+    "avg_para_words": 3164865.0,
+    "avg_sentence_words": 29.9,
+    "dialogue_ratio": 0.27
+  }
+}

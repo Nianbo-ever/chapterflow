@@ -1,0 +1,14 @@
+{
+  "book_id": "book_13",
+  "source_book_title": "史上第一混乱",
+  "genre": "都市脑洞",
+  "distill_date": "2027-01-02",
+  "total_chapters": 424,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 2131.4,
+    "avg_sentence_words": 41.0,
+    "dialogue_ratio": 0.213
+  }
+}

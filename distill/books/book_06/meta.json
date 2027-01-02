@@ -1,0 +1,14 @@
+{
+  "book_id": "book_06",
+  "source_book_title": "全民公路求生：我的房车无限进化",
+  "genre": "末世生存",
+  "distill_date": "2027-01-02",
+  "total_chapters": 1126,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 1980.4,
+    "avg_sentence_words": 16.2,
+    "dialogue_ratio": 0.161
+  }
+}

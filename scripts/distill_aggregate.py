@@ -27,7 +27,7 @@ from distill_extract import VALID_INCREMENT_TYPES, VALID_POSITIONINGS, validate_
 
 VALID_CONFIDENCES = ("high", "medium", "low")
 ACTION_VERB_RE = re.compile(
-    r"(?:先|再|用|借|抛|亮|逼|藏|切|设|揭|反|拿|锁|砸|退|引|控|压|破|留|给|问|试|探|打|拆|换|阻|封|放|推|拉|递|贴|查|算|抢|逃|守|攻|改|转|落|收|停|让|将|把|以|制造|触发|诱导|切断|打断|反转|叠加|特写|清点|处理|描写|示弱|迫使|砸碎|捕捉|顺着|摸清|埋下|埋设|点破|展开)"
+    r"(?:先|再|用|借|抛|亮|逼|藏|切|设|揭|反|拿|锁|砸|退|引|控|压|破|留|给|问|试|探|打|拆|换|阻|封|放|推|拉|递|贴|查|算|抢|逃|守|攻|改|转|落|收|停|让|将|把|以|制造|触发|诱导|切断|打断|反转|叠加|特写|清点|处理|描写|示弱|迫使|砸碎|捕捉|顺着|摸清|埋下|埋设|点破|展开|写|报|立|掏|聚焦|呈现|允许|验证|确认|清理|检查|补强|翻到|扣合|押上|拿捏|扫清|迈入|承担|落实|权衡|卡住|动用|调转|暴露|撕开|当场|诱敌|顺手|连来|嘴上|各司其职|一举|双方|通过|利用|精准|故意|明确|在)"
 )
 CONFLICT_PAIRS = (
     ("立刻反击", "隐忍蓄压"),
@@ -153,6 +153,38 @@ def _merge_two_cards(base: dict, incoming: dict, total_books: int) -> dict:
     return merged
 
 
+def _card_token_set(card: dict) -> set[str]:
+    blob = str(card.get("trigger_condition", "")) + " " + " ".join(card.get("action_sequence", []))
+    chars = re.findall(r"[\u4e00-\u9fff]", blob)
+    return {chars[i] + chars[i + 1] for i in range(len(chars) - 1)}
+
+
+def deduplicate_similar_cards(cards: list[dict], total_books: int, sim_threshold: float = 0.72) -> tuple[list[dict], list[dict]]:
+    """多样性检查：同定位且触发+动作 Jaccard 相似度 >= 0.72 的高度同质化卡片自动合并。"""
+    kept: list[dict] = []
+    merged_log: list[dict] = []
+    for card in cards:
+        toks = _card_token_set(card)
+        merged_into = None
+        for idx, ex in enumerate(kept):
+            if ex.get("positioning") != card.get("positioning") or _detect_conflict(ex, card):
+                continue
+            ex_toks = _card_token_set(ex)
+            union = len(toks | ex_toks)
+            sim = (len(toks & ex_toks) / union) if union else 0.0
+            if sim >= sim_threshold:
+                kept[idx] = _merge_two_cards(ex, card, total_books=total_books)
+                merged_into = (ex.get("title"), round(sim, 3))
+                break
+        if merged_into:
+            merged_log.append({"dropped_title": card.get("title"), "merged_into": merged_into[0], "similarity": merged_into[1]})
+        else:
+            kept.append(card)
+    for i, c in enumerate(kept, start=1):
+        c["id"] = f"P-{i:02d}"
+    return kept, merged_log
+
+
 def merge_cross_book_cards(cards: list[dict], total_books: int) -> dict:
     """跨书合并同机制卡；检测到动作/效果冲突时不强行合并，分别保留并标注适用条件。"""
     by_title: dict[str, list[dict]] = defaultdict(list)
@@ -192,7 +224,13 @@ def merge_cross_book_cards(cards: list[dict], total_books: int) -> dict:
             final_cards.append(cl)
             idx += 1
 
-    return {"merged_count": len(final_cards), "conflict_groups": conflicts, "cards": final_cards}
+    dedup_cards, diversity_merges = deduplicate_similar_cards(final_cards, total_books=total_books)
+    return {
+        "merged_count": len(dedup_cards),
+        "conflict_groups": conflicts,
+        "diversity_merges": diversity_merges,
+        "cards": dedup_cards,
+    }
 
 
 def aggregate_records(jsonl_paths: list[Path], out_dir: Path | None = None, batch_date: str | None = None) -> dict:

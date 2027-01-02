@@ -51,18 +51,55 @@ def _jaccard_sim(a_tokens: set[str], b_tokens: set[str]) -> float:
     return inter / union if union else 0.0
 
 
-def mmr_select_anchors(anchors: list[dict], query: str, k: int = 2, lam: float = 0.7) -> list[dict]:
-    """最大边际相关性（MMR）选择 1–2 段锚段：兼顾与当前场景的相关性，同时降低两段之间的冗余。"""
-    if not anchors:
+def _is_valid_anchor(a: dict) -> bool:
+    """样例八硬标准：必须具备 function / emotion_arc / syntax_features / positioning 四标签与非空正文。"""
+    if not isinstance(a, dict):
+        return False
+    required = ("function", "emotion_arc", "syntax_features", "positioning", "text")
+    return all(str(a.get(k, "")).strip() for k in required)
+
+
+def _load_dominant_tone(root: Path) -> str | None:
+    fp_path = root / "distill" / "author" / "style-fingerprint.json"
+    if not fp_path.exists() or not is_within_root(root, fp_path):
+        return None
+    try:
+        data = json.loads(read_text_strict(fp_path))
+        tones = data.get("eight_dim_profile", {}).get("4_tone_distribution", {})
+        if tones:
+            best_k, best_v = max(tones.items(), key=lambda kv: float(kv[1]))
+            return best_k if float(best_v) > 0 else None
+    except Exception:
+        return None
+    return None
+
+
+def mmr_select_anchors(
+    anchors: list[dict],
+    query: str,
+    k: int = 2,
+    lam: float = 0.7,
+    positioning: str | None = None,
+    dominant_tone: str | None = None,
+) -> list[dict]:
+    """最大边际相关性（MMR）选择 1–2 段带完整标签的锚段：联动场景定位、八维风格指纹色调与低冗余去重。"""
+    valid = [a for a in anchors if _is_valid_anchor(a)]
+    if not valid:
+        # 兼容极简测试锚段（仅有 text 与 function）
+        valid = [a for a in anchors if isinstance(a, dict) and str(a.get("text", "")).strip()]
+    if not valid:
         return []
+
     q_toks = set(tokenize(query))
     candidates = []
-    for a in anchors:
+    for a in valid:
         txt = str(a.get("text", "")).strip()
-        if not txt:
-            continue
-        toks = set(tokenize(f"{a.get('function', '')} {a.get('tags', '')} {txt}"))
-        rel = _jaccard_sim(q_toks, toks) if q_toks else 0.5
+        toks = set(tokenize(f"{a.get('function', '')} {a.get('emotion_arc', '')} {a.get('syntax_features', '')} {a.get('positioning', '')} {txt}"))
+        rel = _jaccard_sim(q_toks, toks) if q_toks else 0.3
+        if positioning and str(a.get("positioning", "")) == positioning:
+            rel += 0.25
+        if dominant_tone and str(a.get("tone", "")) == dominant_tone:
+            rel += 0.15
         candidates.append((a, toks, rel))
 
     selected: list[tuple[dict, set[str], float]] = []
@@ -201,17 +238,31 @@ def assemble_write_pack(
             patterns_text = "\n".join(p_lines)
             patterns_source = ", ".join(str(h.get("id")) for h in hits)
 
-    # 4. 锚段库 MMR 选 1–2 段
+    # 4. 锚段库 MMR 选 1–2 段（优先作者自有稿件 -> 回退仓库内置 25 段原创锚段库；联动八维色调与定位）
     anchors_text = ""
     anchors_source = "none"
     anc_file = root / "distill" / "author" / "anchors.json"
-    if include_anchors and anc_file.exists() and is_within_root(root, anc_file):
-        raw_anc = json.loads(read_text_strict(anc_file))
+    builtin_anc = SKILL_ROOT / "distill" / "anchors" / "anchors.json"
+    chosen_anc_path = anc_file if (anc_file.exists() and is_within_root(root, anc_file)) else (builtin_anc if builtin_anc.exists() else None)
+    if include_anchors and chosen_anc_path is not None:
+        raw_anc = json.loads(read_text_strict(chosen_anc_path))
         anc_list = raw_anc if isinstance(raw_anc, list) else raw_anc.get("anchors", [])
-        chosen = mmr_select_anchors(anc_list, query=query_seed, k=2)
+        dom_tone = _load_dominant_tone(root)
+        chosen = mmr_select_anchors(anc_list, query=query_seed, k=2, positioning=positioning, dominant_tone=dom_tone)
         if chosen:
-            anchors_text = "\n\n".join(f"[{a.get('function', 'anchor')}] {a.get('text', '').strip()}" for a in chosen)
-            anchors_source = ", ".join(str(a.get("id", a.get("function", "anchor"))) for a in chosen)
+            a_blocks = []
+            src_tags = []
+            for a in chosen:
+                aid = a.get("id", "anchor")
+                fn = a.get("function", "通用")
+                src_t = a.get("source_type", "author_sample")
+                emo = a.get("emotion_arc", "")
+                syn = a.get("syntax_features", "")
+                tag_line = f"[{aid}｜功能:{fn}｜来源:{src_t}" + (f"｜情绪:{emo}" if emo else "") + (f"｜句式:{syn}" if syn else "") + "]"
+                a_blocks.append(f"{tag_line}\n{a.get('text', '').strip()}")
+                src_tags.append(f"{aid}({fn}/{src_t})")
+            anchors_text = "\n\n".join(a_blocks)
+            anchors_source = ", ".join(src_tags)
 
     # 5. 题材卡 / 平台包
     pack_chunks: list[str] = []

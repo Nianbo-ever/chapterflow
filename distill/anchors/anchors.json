@@ -1,0 +1,252 @@
+[
+  {
+    "id": "ANC-O1",
+    "function": "开场",
+    "emotion_arc": "日常→突发警觉",
+    "syntax_features": "首段<=60字 / 日常动作被异常打断 / 极短段分拆",
+    "positioning": "入局",
+    "tone": "cold_grim",
+    "source_type": "eval_original",
+    "text": "敲门声响起时，他正把最后一盒午餐肉从炭炉上端下来。墙上机械温度计指着室内十九度，门外零下三十五度，整栋楼已经断电第六天。三声轻叩，隔两秒又是一张沾着冻血的物业单从门缝底下塞了进来。"
+  },
+  {
+    "id": "ANC-O2",
+    "function": "开场",
+    "emotion_arc": "窘迫→冷冽试探",
+    "syntax_features": "数字倒计时锚点 / 磨损感官细节 / 零背景科普",
+    "positioning": "入局",
+    "tone": "cold_grim",
+    "source_type": "eval_original",
+    "text": "左眼二手义眼跳起红色雪花，视网膜角落弹出续费倒计时：四小时后锁频。卷帘门被暴雨撞开，湿透的外卖骑手冲进铺子，把一只还带体温的断指义肢拍在焊台上。"
+  },
+  {
+    "id": "ANC-O3",
+    "function": "开场",
+    "emotion_arc": "平静→倒计时窒息",
+    "syntax_features": "日常场景刺入超常异象 / 肉身痛感先于设定名",
+    "positioning": "入局",
+    "tone": "tense_urgent",
+    "source_type": "eval_original",
+    "text": "凌晨两点便利店门铃响起，浑身酒气的男人推门买打火机。收银台后的店员左手腕旧疤猛地发烫，抬头看见男人头顶悬着一道晃动重影——两分钟后，这人会在门外配电箱旁引燃泄漏的燃气。"
+  },
+  {
+    "id": "ANC-O4",
+    "function": "开场",
+    "emotion_arc": "压迫→温和藏刀",
+    "syntax_features": "器物声响起手 / 礼数话术暗藏利益冲突",
+    "positioning": "入局",
+    "tone": "cold_grim",
+    "source_type": "eval_original",
+    "text": "茶盏盖碰出脆响，堂上知县把发潮的秋粮黄册往案上一拍：南乡少交的一百二十石租米，腊月前填不上，先去大牢里凉快。堂下灯花一爆，书吏伏着身没喊冤，只把袖中半枚盐运司残印按紧了些。"
+  },
+  {
+    "id": "ANC-O5",
+    "function": "开场",
+    "emotion_arc": "荒诞→轻快反差",
+    "syntax_features": "现实窘境撞上奇特规则 / 短句冷幽默",
+    "positioning": "入局",
+    "tone": "humorous_light",
+    "source_type": "eval_original",
+    "text": "房东把红底黑字的退租单拍在电表箱上：今晚十二点前搬不走，押金抵违约金。他蹲在灶台边没抬头，拿扳手敲了敲锈死的铜螺母：行，先把三楼私接我电表那根暗线拆了，不然零点一分我就拨稽查电话。"
+  },
+  {
+    "id": "ANC-G1",
+    "function": "博弈",
+    "emotion_arc": "试探→暗流加压",
+    "syntax_features": "短句交锋<=25字 / 嘴上谈A眼睛盯B / 动作接台词",
+    "positioning": "推进",
+    "tone": "cold_grim",
+    "source_type": "eval_original",
+    "text": "“上个月报损的三箱罐头，长脚爬地下室了？”他把沾着机油的麻袋角放上桌面。对面打磨铁管的手顿了半秒，没抬头：“你嗓门再大点，站长办公室隔音可不好。”“昨晚十一点门锁刚换的新油。分我一箱，我替你瞒着。”对面终于抬眼，喉结一滚：“换什么？”"
+  },
+  {
+    "id": "ANC-G2",
+    "function": "博弈",
+    "emotion_arc": "客套→步步紧逼",
+    "syntax_features": "高位留白短句 / 阶层话术对撞 / 零副词标签",
+    "positioning": "推进",
+    "tone": "cold_grim",
+    "source_type": "eval_original",
+    "text": "屏幕里的法务主管扶了扶眼镜：“三类无形资产，十二小时内回收，违约金全免。”维修工嚼碎最后半片薄荷糖，往镜头前凑了半寸：“上个月流水线死的那三个临时工，算资产折旧？”对面沉默了两秒。“两百万不记名信用点。少一分，明早全城地铁屏播。”"
+  },
+  {
+    "id": "ANC-G3",
+    "function": "博弈",
+    "emotion_arc": "僵持→三方插刀",
+    "syntax_features": "2+1焦点位调度 / 具体数字打断 / 群像各怀鬼胎",
+    "positioning": "推进",
+    "tone": "tense_urgent",
+    "source_type": "eval_original",
+    "text": "“现在就动手。”壮汉把撬棍抵上门缝。站在后排的会计没出声，只拿指节敲了敲腕表表盘：“巡逻车还有四分钟过东门，你撬开这扇铁门至少要六分钟。”撬棍停在半空，壮汉眼神立刻转向一直没表态的领队。"
+  },
+  {
+    "id": "ANC-G4",
+    "function": "博弈",
+    "emotion_arc": "防备→拉扯升温",
+    "syntax_features": "推拉短句 / 借公事试探私心 / 眼神停顿留白",
+    "positioning": "推进",
+    "tone": "warm_tender",
+    "source_type": "eval_original",
+    "text": "她把签完字的补充协议拍进他胸口：“竞标我赢了，城东那块地归我们组。”他接住文件没急着看，往前半步压进能听清呼吸的分寸：“赢了我三百万的盘子，连顿饭都不请？公私分明到这个地步，是怕我报复，还是怕自己心软？”她没退：“怕你输不起。”"
+  },
+  {
+    "id": "ANC-G5",
+    "function": "博弈",
+    "emotion_arc": "试探→常识错位寒意",
+    "syntax_features": "单句问话测真伪 / 细节锁死破绽 / 动作收尾",
+    "positioning": "反转",
+    "tone": "cold_grim",
+    "source_type": "eval_original",
+    "text": "门外传来室友熟悉的声音：“快开门，走廊灯灭了。”他手按门锁没动，盯着门缝底下那道影子的位置轻声问：“晚饭吃的哪家面？”门外顿了一秒，语气温和：“老张牛肉面啊，加了双份香菜。”他慢慢把防盗链挂回卡槽——室友对香菜过敏。"
+  },
+  {
+    "id": "ANC-P1",
+    "function": "兑现",
+    "emotion_arc": "憋屈压满→亮牌解气",
+    "syntax_features": "压迫2轮→1句亮旧牌→反应层具体动作 / 禁写震惊",
+    "positioning": "兑现",
+    "tone": "cold_grim",
+    "source_type": "eval_original",
+    "text": "主管把断电通知压在合同上：“今晚六点前不签，立刻拉闸。”他没接笔，把手机屏幕横推过去——监控截图里，昨晚搬走备用电箱的货车副驾坐的正是主管小舅子。主管伸去拿保温杯的手停在半空，喉结一滚，把断电通知抽回手里折好：“电费的事，咱们好商量。”"
+  },
+  {
+    "id": "ANC-P2",
+    "function": "兑现",
+    "emotion_arc": "被围堵→信息差反客为主",
+    "syntax_features": "职业眼力点破伪装 / 离线物证逼退埋伏 / 留暴露代价",
+    "positioning": "兑现",
+    "tone": "tense_urgent",
+    "source_type": "eval_original",
+    "text": "柱后两双防滑靴悄悄往前挪了半步。他停在十米外，手电光稳稳钉在药盒封口胶上：“去年三月的冷链退货，胶都黄了。”不等对方变脸，他翻出离线照片——对方藏在 B2 配电房的老巢门锁上，赫然贴着他半小时前画的红漆封条。对面笑容彻底收平，摆停埋伏，咬牙把两盒真药抛了过来。"
+  },
+  {
+    "id": "ANC-P3",
+    "function": "兑现",
+    "emotion_arc": "轻视→当众实利反转",
+    "syntax_features": "具体价码数字对比 / 对方改口瞬变 / 节奏干脆",
+    "positioning": "兑现",
+    "tone": "humorous_light",
+    "source_type": "eval_original",
+    "text": "主任推了推黑框眼镜：“你这批竹篮顶多三毛五一个收。”他把样品麻袋口一扎，笑着起身：“三毛五连竹料钱都不够。明早头班绿皮车我去省城百货问问，听说外贸展销柜正缺带乡土味的手工货。”主任端茶的手一顿，立马换了笑脸：“急什么，坐下商量，六毛行不行？”"
+  },
+  {
+    "id": "ANC-P4",
+    "function": "兑现",
+    "emotion_arc": "绝境压顶→带伤借地形反杀",
+    "syntax_features": "极短动作句<=20字 / 痛感与物理反馈 / 零特效虚词",
+    "positioning": "高潮",
+    "tone": "tense_urgent",
+    "source_type": "eval_original",
+    "text": "左臂吊在身侧发麻，根本架不住第二棍。他顺着力道往货架底下一滚，后背擦过锈铁火辣辣地疼，右手却摸到了早先踢进缝里的半截钢缆。追兵弯腰探头照电筒的瞬间，他猛扯钢缆挂上承重钩，整排堆满罐头的铁架轰然朝对方倾倒。"
+  },
+  {
+    "id": "ANC-P5",
+    "function": "兑现",
+    "emotion_arc": "规则死局→借协议漏洞翻盘",
+    "syntax_features": "九十秒倒计时 / 底层硬件实操 / 代价绑定",
+    "positioning": "高潮",
+    "tone": "tense_urgent",
+    "source_type": "eval_original",
+    "text": "机房生物锁进入九十秒倒计时。他没碰防火墙，直接拔掉空调主控板温控探头，拿打火机狠烤三秒。过热强制断电排风协议瞬间覆盖普通门禁，电子锁弹开，干粉白雾致盲所有追兵探头。他拽走冷备硬盘冲进排风道，左眼二手义眼也在脉冲里彻底黑屏。"
+  },
+  {
+    "id": "ANC-B1",
+    "function": "喘息",
+    "emotion_arc": "紧绷→热气松弛→轻勾新谜",
+    "syntax_features": "物件桥接转场 / 五感热气细节 / 盘点顺带引线索",
+    "positioning": "喘息",
+    "tone": "warm_tender",
+    "source_type": "eval_original",
+    "text": "铁门在身后合死时，兜里那枚硬币还带着仓库地面的阴冷。二十分钟后，它当啷落在掉漆饭桌上，旁边是一碗刚泡开的牛肉面。热气熏得镜片发白，他挑起一筷子面塞进嘴里，这才腾出眼睛细看硬币背面那串刻歪了的编号。"
+  },
+  {
+    "id": "ANC-B2",
+    "function": "喘息",
+    "emotion_arc": "劫后余生→群像烟火暖意",
+    "syntax_features": "五感食物声响 / 短句斗嘴 / 尾句藏异样",
+    "positioning": "喘息",
+    "tone": "warm_tender",
+    "source_type": "eval_original",
+    "text": "铁锅掀开白汽糊满半面玻璃，午餐肉混着白菜咕嘟冒泡。胖子刚戳起一块带脆骨的，被老陈一筷子敲在手背：“伤员先盛。”他坐在煤炉边擦着缴获的对讲机，紧绷三天的肩头终于松了半寸，撬开电池仓却看见背面刻着一串非制式编号。"
+  },
+  {
+    "id": "ANC-B3",
+    "function": "喘息",
+    "emotion_arc": "疲惫→踏实温情→实利落袋",
+    "syntax_features": "年代器物细节 / 克制动作替代煽情 / 具体金钱数字",
+    "positioning": "喘息",
+    "tone": "warm_tender",
+    "source_type": "eval_original",
+    "text": "油灯芯挑亮一寸，母亲把碗底仅剩的两块瘦肉全拨进她搪瓷碗里：“明早走早点，兜里揣个热红薯。”她一口气吃干净，转身从铁盒数出五张大团结压在油灯座下：“明天扯两丈厚灯芯绒做新棉袄，别省着，下周还有货款回来。”"
+  },
+  {
+    "id": "ANC-B4",
+    "function": "喘息",
+    "emotion_arc": "暴雨狼狈→克制偏爱升温",
+    "syntax_features": "体温感官物件 / 嘴硬心软短句 / 零抒情旁白",
+    "positioning": "喘息",
+    "tone": "warm_tender",
+    "source_type": "eval_original",
+    "text": "干燥西装外套忽然落到她肩上，领口还留着体温。她刚想说不用，却看见他目不斜视盯着前方红灯，搭在方向盘上的左手把空调风口悄悄往她这边拨了半格。“别着凉，”他声音平淡得像谈合同，“明早复盘我不想听你带鼻音念报表。”"
+  },
+  {
+    "id": "ANC-B5",
+    "function": "喘息",
+    "emotion_arc": "险胜→稳健清点防线",
+    "syntax_features": "精确可撑天数账目 / 物理补强动作 / 轻警觉收束",
+    "positioning": "喘息",
+    "tone": "cold_grim",
+    "source_type": "eval_original",
+    "text": "屋里炭块还剩十二袋，按每天两小桶算能撑二十四天。他拿密封胶条把猫眼下方的暗孔重新压紧，顺手给只剩两成电量的备用电池接上手摇充电机。摇到第七圈，窗外死寂的雪夜里远远传来一声低沉的履带轰鸣。"
+  },
+  {
+    "id": "ANC-C1",
+    "function": "章末",
+    "emotion_arc": "松弛半拍→瞬间寒意",
+    "syntax_features": "已解小危机+立刻出现大危机 / 末3段翻转 / 画面定格",
+    "positioning": "反转",
+    "tone": "cold_grim",
+    "source_type": "eval_original",
+    "text": "反锁完三道门栓，他靠在门板上听了两分钟，楼道里彻底静了。刚准备关掉手电，光束无意间扫过玄关瓷砖，手腕猛地一顿。门内侧的水泥地上，一串湿漉漉的泥脚印正一路延伸进卧室，鞋底花纹，和他十分钟前扔进楼下垃圾桶那双一模一样。"
+  },
+  {
+    "id": "ANC-C2",
+    "function": "章末",
+    "emotion_arc": "胜出→认知颠覆悬念",
+    "syntax_features": "物证翻面 / 最后一句全章信息密度最高 / 零总结旁白",
+    "positioning": "反转",
+    "tone": "tense_urgent",
+    "source_type": "eval_original",
+    "text": "外勤把黑产头目公文包倒在茶几上，风衣女人抽出一份带血的悬赏档案推到他面前。首页赫然贴着他的证件照。最下方盖着鲜红印章的悬赏委托方，正是他打了三年夜班的那家便利店总公司。"
+  },
+  {
+    "id": "ANC-C3",
+    "function": "章末",
+    "emotion_arc": "安心→更高层威胁降临",
+    "syntax_features": "门槛停步动作 / 短台词抛硬问号 / 不抒情不预告",
+    "positioning": "反转",
+    "tone": "cold_grim",
+    "source_type": "eval_original",
+    "text": "录事收好账本装进公文匣，迈过门槛前却突然停住脚。他背对着灯火声音压得很低：“南乡盐船提货单末页，除了知县表兄私印，还盖着半枚府尊衙门的官防。明日升堂，你最好先想清楚，这笔账打算算到哪一级为止。”"
+  },
+  {
+    "id": "ANC-C4",
+    "function": "章末",
+    "emotion_arc": "逃生→陌生信号切入新局",
+    "syntax_features": "通讯器异响 / 倒计时外部介入 / 干脆收笔",
+    "positioning": "高潮",
+    "tone": "tense_urgent",
+    "source_type": "eval_original",
+    "text": "他强忍氨气灼伤喉咙的剧痛把看守反锁进缓冲间，一把扯下对方腰间对讲机。公频里滋啦响过两声电流，传出一个冷静得发冷的陌生女声：“老钱，货冻住了吗？军区巡逻车半小时后进西门。”"
+  },
+  {
+    "id": "ANC-C5",
+    "function": "章末",
+    "emotion_arc": "解围→身份反转弹窗",
+    "syntax_features": "刚结清债务反被渗透 / 一行字幕定格收尾",
+    "positioning": "反转",
+    "tone": "cold_grim",
+    "source_type": "eval_original",
+    "text": "法务主管离开刚满三分钟，沈默刚结清分期的左眼义眼忽然自己亮起蓝屏。一行没有任何来源签名的白字贴着视网膜缓缓浮出：“别信他，芯片原始备份在七号服务器机房。”"
+  }
+]

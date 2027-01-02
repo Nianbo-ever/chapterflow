@@ -1,0 +1,14 @@
+{
+  "book_id": "book_35",
+  "source_book_title": "没钱修什么仙？",
+  "genre": "玄幻升级",
+  "distill_date": "2027-01-02",
+  "total_chapters": 1076,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 4108.6,
+    "avg_sentence_words": 28.1,
+    "dialogue_ratio": 0.308
+  }
+}

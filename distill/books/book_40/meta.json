@@ -1,0 +1,14 @@
+{
+  "book_id": "book_40",
+  "source_book_title": "神墓",
+  "genre": "玄幻升级",
+  "distill_date": "2027-01-02",
+  "total_chapters": 743,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 5693.2,
+    "avg_sentence_words": 29.5,
+    "dialogue_ratio": 0.285
+  }
+}

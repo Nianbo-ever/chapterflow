@@ -1,0 +1,14 @@
+{
+  "book_id": "book_43",
+  "source_book_title": "第一序列",
+  "genre": "末世生存",
+  "distill_date": "2027-01-02",
+  "total_chapters": 1249,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 2361.6,
+    "avg_sentence_words": 29.3,
+    "dialogue_ratio": 0.26
+  }
+}

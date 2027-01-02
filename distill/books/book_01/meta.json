@@ -1,0 +1,14 @@
+{
+  "book_id": "book_01",
+  "source_book_title": "《龙族》",
+  "genre": "都市脑洞",
+  "distill_date": "2027-01-02",
+  "total_chapters": 6,
+  "train_chapter_count": 4,
+  "holdout_chapter_count": 2,
+  "style_summary": {
+    "avg_para_words": 15737.2,
+    "avg_sentence_words": 28.6,
+    "dialogue_ratio": 0.336
+  }
+}

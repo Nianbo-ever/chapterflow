@@ -1,0 +1,14 @@
+{
+  "book_id": "book_14",
+  "source_book_title": "吞噬星空",
+  "genre": "赛博科幻",
+  "distill_date": "2027-01-02",
+  "total_chapters": 1484,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 2575.2,
+    "avg_sentence_words": 18.4,
+    "dialogue_ratio": 0.389
+  }
+}

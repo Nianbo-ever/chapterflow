@@ -1,0 +1,14 @@
+{
+  "book_id": "book_53",
+  "source_book_title": "赛博英雄传",
+  "genre": "赛博科幻",
+  "distill_date": "2027-01-02",
+  "total_chapters": 1185,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 2809.8,
+    "avg_sentence_words": 17.3,
+    "dialogue_ratio": 0.158
+  }
+}

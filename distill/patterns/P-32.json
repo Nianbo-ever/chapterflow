@@ -1,0 +1,68 @@
+{
+  "id": "P-32",
+  "title": "阶层规矩借势反制",
+  "trigger_condition": "弱势主角面对掌握名分或制度优势的高位对手",
+  "action_sequence": [
+    "①摸清高位对手最忌惮的公开规矩或上级考核红线",
+    "②把私下施压精准引到公开制度与留痕台面上",
+    "③迫使对手为保住体面与利益主动让出半步"
+  ],
+  "expected_outcome": "以弱胜强推进局势并撕开对手内部矛盾",
+  "emotion_effect": "四两拨千斤的权谋掌控感",
+  "increment_type": "推翻",
+  "prior_ref": "对照先验#3：推翻嘴炮硬顶套路，顺着时代/职场制度借力打力",
+  "positioning": "推进",
+  "target_hook_type": "none",
+  "frequency": 10,
+  "evidence_chapters": [
+    11,
+    24,
+    26,
+    32,
+    37,
+    42,
+    45,
+    355,
+    406,
+    1289
+  ],
+  "evidence_books": [
+    "book_02",
+    "book_03",
+    "book_07",
+    "book_14",
+    "book_21",
+    "book_22",
+    "book_28",
+    "book_35",
+    "book_46",
+    "book_49"
+  ],
+  "source_books": [
+    "book_02",
+    "book_03",
+    "book_07",
+    "book_14",
+    "book_21",
+    "book_22",
+    "book_28",
+    "book_35",
+    "book_46",
+    "book_49"
+  ],
+  "batch_date": "2027-01-02",
+  "confidence": "high",
+  "lifecycle": {
+    "used_count": 0,
+    "review_cited_count": 0,
+    "author_override_count": 0,
+    "consecutive_pass_rounds": 1
+  },
+  "confidence_score": 0.167,
+  "status": "active",
+  "triple_check": {
+    "evidence": true,
+    "predictive": true,
+    "non_obvious": true
+  }
+}

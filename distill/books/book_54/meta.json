@@ -1,0 +1,14 @@
+{
+  "book_id": "book_54",
+  "source_book_title": "赛博魔术师的日常",
+  "genre": "赛博科幻",
+  "distill_date": "2027-01-02",
+  "total_chapters": 350,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 2630.0,
+    "avg_sentence_words": 20.5,
+    "dialogue_ratio": 0.439
+  }
+}

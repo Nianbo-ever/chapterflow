@@ -1,0 +1,14 @@
+{
+  "book_id": "book_50",
+  "source_book_title": "请勿高考时渡劫",
+  "genre": "都市脑洞",
+  "distill_date": "2027-01-02",
+  "total_chapters": 231,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 2888.2,
+    "avg_sentence_words": 23.7,
+    "dialogue_ratio": 0.237
+  }
+}

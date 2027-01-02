@@ -1,0 +1,50 @@
+{
+  "id": "P-20",
+  "title": "潜台词短句对话试探",
+  "trigger_condition": "双方维持表面体面但各自试探对方底牌",
+  "action_sequence": [
+    "①连来3-6轮<=25字短句交锋，一轮只抛1条新信息",
+    "②嘴上谈日常事务眼睛盯对方核心筹码",
+    "③用1句反问逼出对方微表情停顿或立场裂痕"
+  ],
+  "expected_outcome": "无打斗推进核心矛盾并触发关系裂痕钩子",
+  "emotion_effect": "表面客气下的暗流涌动",
+  "increment_type": "新增",
+  "prior_ref": "对照先验#3：把文戏对白拆解为短句信息攻防而非背景科普",
+  "positioning": "推进",
+  "target_hook_type": "benefit_hook",
+  "frequency": 4,
+  "evidence_chapters": [
+    8,
+    34,
+    138,
+    239
+  ],
+  "evidence_books": [
+    "book_12",
+    "book_16",
+    "book_40",
+    "book_58"
+  ],
+  "source_books": [
+    "book_12",
+    "book_16",
+    "book_40",
+    "book_58"
+  ],
+  "batch_date": "2027-01-02",
+  "confidence": "high",
+  "lifecycle": {
+    "used_count": 0,
+    "review_cited_count": 0,
+    "author_override_count": 0,
+    "consecutive_pass_rounds": 1
+  },
+  "confidence_score": 0.067,
+  "status": "active",
+  "triple_check": {
+    "evidence": true,
+    "predictive": true,
+    "non_obvious": true
+  }
+}

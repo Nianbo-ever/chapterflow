@@ -1,0 +1,14 @@
+{
+  "book_id": "book_48",
+  "source_book_title": "诡秘之主",
+  "genre": "规则悬疑",
+  "distill_date": "2027-01-02",
+  "total_chapters": 1396,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 2745.0,
+    "avg_sentence_words": 28.2,
+    "dialogue_ratio": 0.093
+  }
+}

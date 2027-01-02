@@ -32,13 +32,18 @@ def _configure_utf8() -> None:
 
 
 def _event_matched(card: dict, rec: dict) -> bool:
+    pos = card.get("positioning")
     target_hook = card.get("target_hook_type")
     if target_hook and target_hook != "none":
         if rec.get("cliffhanger_hook_type") == target_hook or rec.get("opening_hook_type") == target_hook:
             return True
-    if card.get("positioning") in ("兑现", "高潮", "反转") and rec.get("has_payoff") is True:
+    if pos in ("兑现", "高潮", "反转") and (rec.get("has_payoff") is True or int(rec.get("emotion_intensity", 0)) >= 4):
         return True
-    if card.get("positioning") == "喘息" and int(rec.get("emotion_intensity", 3)) <= 2:
+    if pos == "喘息" and int(rec.get("emotion_intensity", 3)) <= 2:
+        return True
+    if pos == "入局" and rec.get("opening_hook_type") not in (None, "", "none"):
+        return True
+    if pos == "推进" and rec.get("cliffhanger_hook_type") not in (None, "", "none") and int(rec.get("emotion_intensity", 0)) == 3:
         return True
     return False
 

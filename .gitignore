@@ -1,6 +1,6 @@
-# 书籍原文与本地待蒸馏语料（严禁上传 GitHub）
+# 书籍原文与本地待蒸馏语料（严禁上传 GitHub；使用根路径避免误忽略 distill/books/ 纯抽象档案）
 novel/
-books/
+/books/
 raw_books/
 
 # 本机运行时缓存（自动记录最近命中的 Obsidian Vault 路径）

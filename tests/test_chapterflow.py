@@ -478,12 +478,12 @@ class TestLintFingerprintAndMergeV04(unittest.TestCase):
             self.assertEqual(miss["hit_count"], 0)
 
             holdout = root / "holdout.jsonl"
-            # 故意让喘息章在留出集失准（intensity=4），验证不达标模式卡被自动降级为 observe
+            # 故意让喘息章在留出集失准（intensity=3），验证不达标模式卡被自动降级为 observe
             hrecs = [
                 dict(recs[1], chapter=11),
                 dict(recs[3], chapter=12),
-                dict(recs[0], chapter=13, emotion_intensity=4),
-                dict(recs[2], chapter=14, emotion_intensity=4),
+                dict(recs[0], chapter=13, emotion_intensity=3),
+                dict(recs[2], chapter=14, emotion_intensity=3),
             ]
             holdout.write_text("\n".join(json.dumps(x, ensure_ascii=False) for x in hrecs) + "\n", encoding="utf-8")
             hv = json.loads(run_py(DISTILL_VAL, str(root / "distill" / "patterns"), str(holdout), "--demote").stdout)
@@ -623,6 +623,15 @@ class TestLintFingerprintAndMergeV04(unittest.TestCase):
             }
             self.assertTrue(expected.issubset(codes), f"漏检招式: {expected - codes}")
 
+            # 平台参数带检测（段均字数越界 + 对话占比越界软警告）
+            long_no_dlg = Path(td) / "long_no_dlg.md"
+            long_no_dlg.write_text(("陆远沿着地下管道缓慢前行并不断检查墙面结霜厚度与阀门编号。" * 10) + "\n", encoding="utf-8")
+            r_plat = run_py(LINT_PROSE, str(long_no_dlg), "--platform", "tomato", "--json")
+            self.assertEqual(r_plat.returncode, 0, r_plat.stderr)
+            p_codes = {w["code"] for w in json.loads(r_plat.stdout)["soft_warnings"]}
+            self.assertIn("AVG_PARA_OUT_OF_BAND", p_codes)
+            self.assertIn("DIALOGUE_RATIO_OUT_OF_BAND", p_codes)
+
     def test_22_triple_check_cross_book_conflict_omission_and_lifecycle(self) -> None:
         sys.path.insert(0, str(SCRIPTS))
         import distill_aggregate as da  # noqa: E402
@@ -709,8 +718,24 @@ class TestLintFingerprintAndMergeV04(unittest.TestCase):
     def test_24_real_distill_summary_and_license_candidates(self) -> None:
         summary = json.loads((SKILL_ROOT / "distill" / "DISTILL_SUMMARY.json").read_text(encoding="utf-8"))
         self.assertGreaterEqual(summary["books_distilled"], 60)
-        self.assertGreaterEqual(summary["active_after_holdout"], 10)
+        self.assertGreaterEqual(summary["active_after_holdout"], 30)
+        self.assertGreaterEqual(summary["holdout_overall_hit_rate"], 0.6872)
         self.assertGreater(summary["holdout_overall_hit_rate"], summary["holdout_random_baseline"])
+        self.assertGreaterEqual(summary["new_plus_overturn_ratio"], 0.30)
+        pos_cov = summary["positioning_coverage"]
+        for pos in ("入局", "推进", "兑现", "喘息", "反转", "高潮"):
+            self.assertGreaterEqual(pos_cov.get(pos, 0), 3, f"定位 {pos} 活跃模式卡不足 3 张")
+
+        # 锚段库五类齐全且每类 >=5 段、带完整四标签
+        from collections import Counter
+        ancs = json.loads((SKILL_ROOT / "distill" / "anchors" / "anchors.json").read_text(encoding="utf-8"))
+        fn_cnt = Counter(a["function"] for a in ancs)
+        for fn in ("开场", "博弈", "兑现", "喘息", "章末"):
+            self.assertGreaterEqual(fn_cnt.get(fn, 0), 5, f"锚段功能 {fn} 少于 5 段")
+        for a in ancs:
+            for k in ("function", "emotion_arc", "syntax_features", "positioning", "text"):
+                self.assertTrue(str(a.get(k, "")).strip(), f"锚段 {a.get('id')} 缺少标签 {k}")
+
         self.assertTrue((SKILL_ROOT / "LICENSE.candidate").exists())
         self.assertFalse((SKILL_ROOT / "LICENSE").exists(), "LICENSE 候选文件尚未经作者确认启用")
         self.assertTrue((SKILL_ROOT / "licenses" / "MIT-cangjie-skill.txt").exists())

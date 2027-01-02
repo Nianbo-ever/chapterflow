@@ -1,0 +1,14 @@
+{
+  "book_id": "book_27",
+  "source_book_title": "我不是戏神",
+  "genre": "规则悬疑",
+  "distill_date": "2027-01-02",
+  "total_chapters": 311,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 2260.2,
+    "avg_sentence_words": 19.8,
+    "dialogue_ratio": 0.278
+  }
+}

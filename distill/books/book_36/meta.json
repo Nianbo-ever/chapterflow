@@ -1,0 +1,14 @@
+{
+  "book_id": "book_36",
+  "source_book_title": "游戏入侵：抢男女主机缘会上瘾诶",
+  "genre": "游戏竞技",
+  "distill_date": "2027-01-02",
+  "total_chapters": 1337,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 2685.8,
+    "avg_sentence_words": 39.9,
+    "dialogue_ratio": 0.032
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "book_id": "book_34",
+  "source_book_title": "武动乾坤",
+  "genre": "玄幻升级",
+  "distill_date": "2027-01-02",
+  "total_chapters": 754,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 2855.2,
+    "avg_sentence_words": 43.2,
+    "dialogue_ratio": 0.07
+  }
+}

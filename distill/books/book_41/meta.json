@@ -1,0 +1,14 @@
+{
+  "book_id": "book_41",
+  "source_book_title": "神秘复苏",
+  "genre": "规则悬疑",
+  "distill_date": "2027-01-02",
+  "total_chapters": 1616,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 2293.3,
+    "avg_sentence_words": 28.1,
+    "dialogue_ratio": 0.277
+  }
+}

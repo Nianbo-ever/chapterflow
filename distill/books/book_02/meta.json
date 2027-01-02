@@ -1,0 +1,14 @@
+{
+  "book_id": "book_02",
+  "source_book_title": "一念永恒",
+  "genre": "玄幻升级",
+  "distill_date": "2027-01-02",
+  "total_chapters": 1312,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 2820.4,
+    "avg_sentence_words": 35.8,
+    "dialogue_ratio": 0.178
+  }
+}

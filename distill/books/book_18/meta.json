@@ -1,0 +1,14 @@
+{
+  "book_id": "book_18",
+  "source_book_title": "大王饶命",
+  "genre": "都市脑洞",
+  "distill_date": "2027-01-02",
+  "total_chapters": 1335,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 1900.6,
+    "avg_sentence_words": 27.2,
+    "dialogue_ratio": 0.106
+  }
+}

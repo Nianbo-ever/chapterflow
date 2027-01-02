@@ -85,6 +85,12 @@ ENV_CLICHE_RE = re.compile(
 DIALOGUE_TAG_BLOAT_RE = re.compile(
     r"(?:冷笑着|愤怒地|轻声地|缓缓地|淡淡地|冰冷地|不屑地|焦急地|沉声地)(?:开口)?(?:说道|回答道|大喊道|质问道|反问道)"
 )
+# 平台节奏参数带（由 60 本书蒸馏分布与竖屏阅读特性校准，仅作软警告不阻断）
+PLATFORM_BANDS = {
+    "tomato": {"avg_para": (25.0, 45.0), "dialogue_ratio": (0.28, 0.52)},
+    "qidian": {"avg_para": (40.0, 90.0), "dialogue_ratio": (0.18, 0.45)},
+    "jjwxc": {"avg_para": (30.0, 70.0), "dialogue_ratio": (0.25, 0.55)},
+}
 MULTI_EXCLAM_RE = re.compile(r"[！!]{2,}")
 SUMMARY_ENDING_RE = re.compile(
     r"(?:一切才刚刚开始|更大的(?:风暴|危机|阴谋|考验)正在(?:逼近|展开|等待)|"
@@ -189,6 +195,7 @@ def lint_text(
     text: str,
     original_text: str | None = None,
     max_delete_ratio: float = 0.15,
+    platform: str | None = None,
 ) -> dict:
     cleaned = strip_non_prose(text)
     paragraphs = split_semantic_paragraphs(cleaned)
@@ -237,10 +244,23 @@ def lint_text(
             "message": f"有 {long_paras} 个语义段超过 200 字，竖屏阅读可能略闷（若为刻意慢节奏可忽略）",
         })
 
-    # 对话占比
+    # 对话占比与平台参数带检测（软警告，不替作者决定文体）
     dialogue_chars = sum(count_segment_words(m.group(0)) for m in DIALOGUE_RE.finditer(cleaned))
     dialogue_ratio = round(dialogue_chars / total_words, 3) if total_words > 0 else 0.0
-    if total_words >= 400 and (dialogue_ratio < 0.08 or dialogue_ratio > 0.72):
+    if platform and platform in PLATFORM_BANDS and total_words >= 200:
+        p_lo, p_hi = PLATFORM_BANDS[platform]["avg_para"]
+        d_lo, d_hi = PLATFORM_BANDS[platform]["dialogue_ratio"]
+        if avg_para < p_lo or avg_para > p_hi:
+            soft_warnings.append({
+                "code": "AVG_PARA_OUT_OF_BAND",
+                "message": f"[{platform}] 段均字数 {avg_para} 落在参考带 [{p_lo}, {p_hi}] 之外（仅作节奏提示）",
+            })
+        if dialogue_ratio < d_lo or dialogue_ratio > d_hi:
+            soft_warnings.append({
+                "code": "DIALOGUE_RATIO_OUT_OF_BAND",
+                "message": f"[{platform}] 对话占比 {dialogue_ratio:.1%} 落在参考带 [{d_lo:.0%}, {d_hi:.0%}] 之外（仅作节奏提示）",
+            })
+    elif total_words >= 400 and (dialogue_ratio < 0.08 or dialogue_ratio > 0.72):
         soft_warnings.append({
             "code": "DIALOGUE_RATIO_NOTICE",
             "message": f"对话占比 {dialogue_ratio:.1%}（仅作节奏提示，不限制文体）",
@@ -370,6 +390,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("file", help="待体检的正文文件路径")
     parser.add_argument("--compare-original", help="精修前的初稿路径（启用删除比例与整段删除保护）")
     parser.add_argument("--max-delete-ratio", type=float, default=0.15, help="允许最大删减比例（默认 0.15）")
+    parser.add_argument("--platform", choices=("tomato", "qidian", "jjwxc"), help="可选平台节奏参数带检查（软警告）")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     args = parser.parse_args(argv)
 
@@ -386,7 +407,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"error": msg}, ensure_ascii=False) if args.json else f"[IO_ERROR] {msg}", file=sys.stderr)
         return 3
 
-    res = lint_text(text, original_text=orig_text, max_delete_ratio=args.max_delete_ratio)
+    res = lint_text(text, original_text=orig_text, max_delete_ratio=args.max_delete_ratio, platform=args.platform)
     res["file"] = Path(args.file).name
 
     if args.json:

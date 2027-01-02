@@ -1,0 +1,14 @@
+{
+  "book_id": "book_10",
+  "source_book_title": "凡人修仙传",
+  "genre": "玄幻升级",
+  "distill_date": "2027-01-02",
+  "total_chapters": 2162,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 1898.0,
+    "avg_sentence_words": 40.9,
+    "dialogue_ratio": 0.123
+  }
+}

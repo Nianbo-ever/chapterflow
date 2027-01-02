@@ -1,0 +1,14 @@
+{
+  "book_id": "book_32",
+  "source_book_title": "故障乌托邦",
+  "genre": "赛博科幻",
+  "distill_date": "2027-01-02",
+  "total_chapters": 644,
+  "train_chapter_count": 77,
+  "holdout_chapter_count": 18,
+  "style_summary": {
+    "avg_para_words": 1966.8,
+    "avg_sentence_words": 27.0,
+    "dialogue_ratio": 0.335
+  }
+}

@@ -1,48 +1,27 @@
 {
   "books_distilled": 60,
-  "total_train_chapters": 2591,
-  "total_holdout_chapters": 857,
-  "active_after_triple_check": 14,
-  "active_after_holdout": 11,
-  "increment_distribution": {
-    "新增": 4,
-    "加深": 7,
-    "推翻": 3
+  "total_train_chapters": 4066,
+  "total_holdout_chapters": 959,
+  "active_after_triple_check": 34,
+  "active_after_holdout": 32,
+  "positioning_coverage": {
+    "推进": 4,
+    "高潮": 5,
+    "反转": 5,
+    "兑现": 6,
+    "入局": 6,
+    "喘息": 6
   },
-  "holdout_overall_hit_rate": 0.7172,
-  "holdout_random_baseline": 0.5079,
-  "queries": {
-    "兑现 打脸": [
-      [
-        "P-11",
-        "身份伪装错位博弈",
-        3.305
-      ],
-      [
-        "P-13",
-        "预期落差筹码亮牌兑现",
-        0.5716
-      ],
-      [
-        "P-01",
-        "低成本信息差错位反杀",
-        0.4059
-      ]
-    ],
-    "开篇 钩子": [
-      [
-        "P-04",
-        "异常现场前三段切入",
-        3.4308
-      ]
-    ],
-    "喘息 日常": [
-      [
-        "P-05",
-        "强压后盘点喘息落地",
-        7.146
-      ]
-    ],
-    "无关查询": 0
-  }
+  "increment_distribution": {
+    "新增": 9,
+    "加深": 14,
+    "推翻": 9
+  },
+  "new_plus_overturn_ratio": 0.562,
+  "holdout_overall_hit_rate": 0.9219,
+  "holdout_random_baseline": 0.6571,
+  "demoted_cards": [
+    "P-07",
+    "P-23"
+  ]
 }
