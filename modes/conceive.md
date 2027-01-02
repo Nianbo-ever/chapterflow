@@ -30,9 +30,11 @@
 ### 4. 动态细纲与场景轮换 → 扩充版单页场景卡（DOME 机制）
 1. **基于当前状态只展开下一章细纲（不锁死全书走向）**：
    - 运行 `python scripts/collect_context.py <PROJECT_DIR> --chapter <N> --max-chars 3000` 安全读取已确认前情（写手需要核对旧章物品/台词细节时可运行 `--search "<关键词>"`）；
-   - 运行 `python scripts/merge_memory.py check-rotation <PROJECT_DIR> --next-scene-type <类型> --next-release-tier <等级>` 查询状态账事实、未证实推测清单，并自动校验两项连载配比：
+   - 运行 `python scripts/merge_memory.py check-rotation <PROJECT_DIR> --next-scene-type <类型> --next-release-tier <等级> --next-location-zone <空间区> --next-misjudgment-type <误判类型>` 查询状态账事实、未证实推测清单，并自动校验四项连载配比：
      - **五类场景轮换**：`隔门 / 外出 / 群像 / 行动 / 交易`，**同类连续 ≤2 章**；`交易` 章必须搭配非交易副线或冲突升级，禁止整章砍价；
-     - **三级释放配比**：`止损型 / 获利型 / 压制型`，**每 3 章至少 1 次压制型，止损型连续 ≤2 章**；
+     - **地图扩张（空间层）**：**每 5 章至少 1 个新空间**（楼外 / 地下 / 邻栋 / 街道）且新空间必带**新势力或新规则**；主角活动半径登记进 `story_state.json`，连续 3 章同一空间标软伤；
+     - **三级释放配比**：`止损型 / 获利型 / 压制型`，**每 3 章至少 1 次压制型，止损型连续 ≤2 章**；压制型必须同时满足「对手当场吃瘪 + 主角地位可见上升」；
+     - **误判去套路**：概率制 **每 3 章 1–2 次**，四类轮换（`信息误判 / 时机误判 / 人心误判 / 代价低估`），同类型连续 ≤1 次；无误判章用代价或对手强招撑张力；
    - 运行 `python scripts/merge_memory.py check-stale <PROJECT_DIR> --chapter <N>` 查看久未出场角色与逾期伏笔（只提醒不阻断）；
    - （若项目已有 `distill/patterns/`）运行 `python scripts/pattern_index.py search <PROJECT_DIR>/distill/patterns --query "<本章冲突关键词>"` 检索 2–3 张高置信模式卡辅助填场景卡。
 2. **给 2–3 套真正不同的下一章细纲方案**（标注推荐方案，每套 5–7 行，明确场景类型 / 对手 / 释放等级 / 新信息点）：

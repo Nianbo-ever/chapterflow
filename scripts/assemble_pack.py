@@ -133,7 +133,7 @@ def _render_state_projection(root: Path) -> tuple[str, str]:
                 unknowns = "、".join(b.get("unknowns", [])) or "无"
                 lines.append(f"- {name}｜已知:{knows}｜未知:{unknowns}")
         if st["resources"]:
-            lines.append("【关键资源具体数字账（执笔提及筹码时必须写具体数字，严禁写“囤了不少”）】")
+            lines.append("【关键资源全量账（仅供写手核对，严禁全量清点复读进正文；正文只写变化量与见底警告）】")
             for rname, r in st["resources"].items():
                 lines.append(f"- {rname}（持有人:{r.get('holder','')}）：{r.get('status','')}｜变更:{r.get('last_change','')}")
         if st.get("props"):
@@ -149,6 +149,8 @@ def _render_state_projection(root: Path) -> tuple[str, str]:
             lines.append("【主角未证实推测清单（未经剧情证实严禁写成事实）】")
             for hid, h in unverified.items():
                 lines.append(f"- {hid}：{h.get('claim','')}（依据:{h.get('evidence','')}｜未证实）")
+        if st.get("activity_radius"):
+            lines.append(f"【主角已解锁活动半径】{' → '.join(st['activity_radius'])}")
         if st.get("chapter_history"):
             tail_h = st["chapter_history"][-3:]
             summary_h = " → ".join(f"ch{x.get('chapter')}:{x.get('scene_type')}/{x.get('release_tier')}" for x in tail_h)
@@ -192,13 +194,14 @@ def _build_jit_context_card(scene_type: str) -> tuple[str, list[str]]:
     }
     p_tag, p_text = phys_snippets.get(scene_type, phys_snippets["隔门"])
     para_band = "35-50" if scene_type == "群像" else "35-55"
-    manifest = [p_tag, f"段均带{para_band}", "锚点配额3-5", "对手三问+泄漏动机", "主角合理误判>=1"]
+    manifest = [p_tag, f"段均带{para_band}", "锚点配额3-5", "清点节制(只写变化量)", "误判概率制+无巧合", "压制双要件"]
     lines = [
         f"- **{p_tag}**：{p_text}",
         f"- **跨题材统一段均带**：{para_band} 字（防碎电报体）；对话占比 25%-45%。",
+        "- **清点节制**：状态账仅供写手核对；正文物资只写**变化量与见底警告**（例：“炭又少了两块，撑不到月底”），严禁单段连报 ≥4 项全量库存。",
         "- **感官锚点配额**：每章 3-5 个（开篇/转折/章末），取材场景内物件（正例：“冷气贴脚踝像冰箱抽屉抽开一格”；禁“像刀子/破风箱”）。",
-        "- **对手三问与泄漏动机**：每个对手按「知道/想要/最优打法」行动；信息外泄仅限试探/威胁/内讧失控/放饵，窃听只得碎片+主角推理（允许误推）。",
-        "- **主角合理误判与释放**：每章 ≥1 次信息不足下的合理误判或可见代价；当章 60%-85% 兑现须匹配场景卡登记的释放等级（止损/获利/压制）。",
+        "- **对手三问与无巧合**：对手按「知道/想要/最优打法」行动；关键转折靠主角主动制造条件或对手最优行动副作用，禁靠巧合配合。",
+        "- **误判概率制与压制双要件**：误判每 3 章 1-2 次四类轮换（信息/时机/人心/代价低估），无误判章用代价或对手强招撑张力；压制型释放须「对手当场吃瘪 + 主角地位可见上升」同时成立。",
     ]
     return "\n".join(lines), manifest
 

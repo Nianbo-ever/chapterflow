@@ -113,6 +113,11 @@ NARROW_GAP_RE = re.compile(r"(?:十厘米|几厘米|一道窄缝|窄门缝|防�
 WIDE_OBJECT_RE = re.compile(r"(?:面碗|大碗|瓷碗|搪瓷碗|汤锅|大锅|大盆|整箱)")
 GAP_NEGATION_RE = re.compile(r"(?:避开|没端|没拿|改递|放不下|过不去|递不出)")
 DEFAULT_CROSS_GENRE_MIN_PARA = 35.0
+# 清点式段落软警告（v0.6.6：单段连续 >=4 个物资数量组合，如“炭十六块，罐头二十一听，水三桶，药四片”）
+_CN_NUM = r"(?:[0-9]+|[零一二两三四五六七八九十百千半]+)"
+_INV_ITEM = r"(?:机制炭|炭块|木炭|炭|蜂窝煤|煤球|煤|午餐肉|肉罐头|罐头|矿泉水|桶装水|水|挂面|方便面|泡面|大米|米|面粉|冻肉|饺子|布洛芬|退烧药|药|柴油|汽油|电池|蜡烛|螺丝|铁钉|钉子|子弹|干粮)"
+_INV_UNIT = r"(?:块|听|罐|桶|瓶|箱|包|袋|斤|两|片|板|盒|颗|节|升|根|把|支|份)"
+INVENTORY_QTY_RE = re.compile(rf"(?:{_INV_ITEM}[^\n，。；、]{{0,3}}{_CN_NUM}{_INV_UNIT}|{_CN_NUM}{_INV_UNIT}{_INV_ITEM})")
 # 平台节奏参数带（v0.6.4 校准：番茄 35-55、群像场景 35-50，仅作软警告不阻断）
 PLATFORM_BANDS = {
     "tomato": {"avg_para": (35.0, 55.0), "dialogue_ratio": (0.28, 0.52)},
@@ -364,6 +369,23 @@ def lint_text(
             "code": "DOOR_GAP_PHYSICS",
             "message": f"检出 {len(door_gap_hits)} 处疑似窄门缝递送大口径物件（例：P{door_gap_hits[0]['paragraph']} {door_gap_hits[0]['gap']} vs {door_gap_hits[0]['object']}），请对照物理速查表核对尺寸",
             "items": door_gap_hits[:4],
+        })
+
+    # v0.6.6 清点式段落检测（单段连续 >=4 个物资数字，仅软警告）
+    inventory_dump_hits: list[dict] = []
+    for idx, p in enumerate(paragraphs, start=1):
+        matches = [m.group(0) for m in INVENTORY_QTY_RE.finditer(p)]
+        if len(matches) >= 4:
+            inventory_dump_hits.append({
+                "paragraph": idx,
+                "count": len(matches),
+                "samples": matches[:6],
+            })
+    if inventory_dump_hits:
+        soft_warnings.append({
+            "code": "INVENTORY_DUMP",
+            "message": f"检出 {len(inventory_dump_hits)} 个全量清点式段落（例：P{inventory_dump_hits[0]['paragraph']} 连续出现 {inventory_dump_hits[0]['count']} 个物资数字），建议正文只写变化量与见底警告",
+            "items": inventory_dump_hits[:4],
         })
 
     # 结构招式类软警告（仅检出具体命中样本，不替作者决定文体）

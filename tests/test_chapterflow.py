@@ -774,7 +774,7 @@ class TestLintFingerprintAndMergeV04(unittest.TestCase):
 
             # 3. 放宽后的番茄段均带 35-55 + 具体资源数字零段均警告
             sample = (
-                "敲门声响起时，陆远正把最后一盒午餐肉从炭炉上端下来。屋里炭还剩十一块，罐头二十三听，水四桶，够他一个人撑二十天。\n\n"
+                "敲门声响起时，陆远正把刚烤热的铁盒从炭炉上端下来。屋里炭又少了两块，按这个烧法撑不到月底，必须尽快想办法补货。\n\n"
                 "“小陆，楼下超市刚被物业占了，我拿一条冻鱼换你半壶热水行不行？”门外喘得厉害，听得出是四楼老周。\n\n"
                 "陆远挂死防盗链把门拉开十厘米缝，目光扫过楼梯间：“鱼放门口，先说清楚楼下有几个人、带没带铁棍。”\n\n"
                 "“五个，手里都有消防斧，把一楼单元门锁死了。”老周把冻鱼塞进门缝，声音发颤，“孩子发烧三十九度，换半壶热水救命。”\n"
@@ -1027,6 +1027,70 @@ class TestLintFingerprintAndMergeV04(unittest.TestCase):
         self.assertIn("DOOR_GAP_PHYSICS", {w["code"] for w in lp.lint_text(gap_bad)["soft_warnings"]})
         gap_ok = "陆远扣死防盗链拉开十厘米窄缝，避开大号搪瓷面碗，改递口径七厘米的细口保温杯。\n"
         self.assertNotIn("DOOR_GAP_PHYSICS", {w["code"] for w in lp.lint_text(gap_ok)["soft_warnings"]})
+
+    def test_29_v066_suppress_map_inventory_misjudgment_and_coincidence(self):
+        """v0.6.6：压制双要件、地图扩张校验、清点式段落 lint、误判去套路统计与巧合拦截规程。"""
+        import lint_prose as lp
+        import merge_memory as mm
+
+        # 1. 规程与模板检查：压制双要件三格 + 巧合核查
+        sc_tpl = (SKILL_ROOT / "templates" / "scene-card.md").read_text(encoding="utf-8")
+        rev_md = (SKILL_ROOT / "modes" / "review.md").read_text(encoding="utf-8")
+        for kw in ("谁吃瘪", "损失什么", "主角地位差", "关键转折巧合自检"):
+            self.assertIn(kw, sc_tpl)
+        for kw in ("写手自评不算数", "巧合核查", "删掉巧合剧情还成立吗"):
+            self.assertIn(kw, rev_md)
+
+        # 2. lint_prose.py 清点式段落检测 INVENTORY_DUMP
+        dump_text = "陆远清点完屋里家底：炭十六块，罐头二十一听，水三桶，药四片，挂面两包，心里踏实了些。\n"
+        res_dump = lp.lint_text(dump_text)
+        self.assertIn("INVENTORY_DUMP", {w["code"] for w in res_dump["soft_warnings"]})
+
+        clean_delta_text = "炭又少了两块。照这个烧法，撑不到月底，今晚必须去邻栋换一批干柴。\n"
+        res_clean = lp.lint_text(clean_delta_text)
+        self.assertNotIn("INVENTORY_DUMP", {w["code"] for w in res_clean["soft_warnings"]})
+
+        # 3. merge_memory.py check-rotation：地图扩张（连续3章同空间/5章无新空间）+ 误判去套路（同类连用/连3章误判）
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "drafts").mkdir()
+            d = root / "drafts" / "d.md"
+            d.write_text(
+                "- **对应章节**：第 4 章\n\n"
+                "## 章节记录\n"
+                "| 章号 | 场景类型 | 释放等级 | 主要对手 | 空间区 | 误判类型 | 备注 |\n"
+                "|---|---|---|---|---|---|---|\n"
+                "| 第1章 | 隔门 | 获利型 | 老陈 | 本栋楼 | 信息误判 | |\n"
+                "| 第2章 | 行动 | 压制型 | 小王 | 本栋楼 | 时机误判 | |\n"
+                "| 第3章 | 群像 | 获利型 | 周姐 | 本栋楼 | 人心误判 | |\n"
+                "| 第4章 | 交易 | 压制型 | 阿强 | 本栋楼 | 人心误判 | |\n",
+                encoding="utf-8",
+            )
+            mm.apply_memory_delta(root, d, confirm=True)
+            # 第5章继续困在本栋楼 + 继续人心误判
+            rot_bad = mm.check_rotation_and_release(
+                root,
+                next_scene_type="外出",
+                next_release_tier="压制型",
+                next_location_zone="本栋楼",
+                next_misjudgment_type="人心误判",
+            )
+            codes = {w["code"] for w in rot_bad["warnings"]}
+            self.assertFalse(rot_bad["ok"])
+            self.assertIn("SAME_LOCATION_STREAK", codes)
+            self.assertIn("MAP_EXPANSION_DUE", codes)
+            self.assertIn("MISJUDGMENT_REPEAT", codes)
+            self.assertIn("MISJUDGMENT_OVERUSE", codes)
+
+            # 第5章拓展到新空间「邻栋超市」+ 无误判章 -> 全绿
+            rot_ok = mm.check_rotation_and_release(
+                root,
+                next_scene_type="外出",
+                next_release_tier="压制型",
+                next_location_zone="邻栋",
+                next_misjudgment_type="无",
+            )
+            self.assertTrue(rot_ok["ok"], rot_ok["warnings"])
 
 
 if __name__ == "__main__":

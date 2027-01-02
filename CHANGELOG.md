@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.6] - 2027-01-02 — 连载上限升级（压制双要件、地图扩张、清点节制、误判去套路与巧合拦截）
+- **压制级释放双要件落地**：`templates/scene-card.md`、`modes/review.md` 与 `eval/README.md` 确立压制型操作定义（对手当场吃瘪[公开失面/损失筹码/被迫让步] **且** 主角地位可见上升，缺一降级），场景卡必填三格（谁吃瘪/损失什么/主角地位差），行动级批评前置审查，审稿按定义独立复核、写手自评不算数。
+- **地图扩张规程（空间层）**：`scripts/merge_memory.py` 扩展 `location_zone` 与 `activity_radius`，`check-rotation` 校验「每 5 章至少 1 个新空间（楼外/地下/邻栋/街道）且带新势力或新规则；连续 3 章同一空间触发 `SAME_LOCATION_STREAK` 并标软伤」。
+- **清点节制**：改写 `craft/write-positive.md` 第 11 条与 `scripts/assemble_pack.py` 投影提示（全量账仅供写手核对，正文只写变化量与见底警告）；`scripts/lint_prose.py` 新增 `INVENTORY_DUMP` 检测单段连续 ≥4 个物资数字。
+- **误判去套路**：改写 `craft/write-positive.md` 第 14 条与场景卡为概率制（每 3 章 1–2 次）+ 四类轮换（信息误判/时机误判/人心误判/代价低估，同类型连续 ≤1 次，无误判章用代价或对手强招撑张力）；`check-rotation` 新增 `MISJUDGMENT_REPEAT` 与 `MISJUDGMENT_OVERUSE` 统计校验。
+- **巧合拦截**：`modes/review.md` 行动级批评新增第 5 条巧合核查（逐转折追问删掉巧合是否仍成立，不成立改为主角主动造条件或对手最优行动副作用）；全量 **29/29 回归测试通过**。
+
 ## [0.6.5] - 2027-01-02 — 连载工程升级（状态四层扩容、动态轮换、行动级批评、即时上下文与释放分级）
 - **叙事状态追踪扩容（NstAgent）**：`scripts/merge_memory.py` 的 `story_state.json` 扩容 `props`（道具账：位置/持有者）、`spatial`（空间账：家具/门窗/陷阱）、`protagonist_hypotheses`（主角推测+证实状态，未证实严禁写成事实）与 `chapter_history`，自动投影 `ledger/props.md`、`spatial.md`、`hypotheses.md`、`chapter-history.md`；`gate_check.py` 新增 `--require-prev-state` 强制上一章状态入账才可写下章；`collect_context.py` 新增 `--search` 安全检索旧章原文细节。
 - **动态细纲与场景轮换（DOME）**：`modes/conceive.md` 改为基于当前状态只展开下一章细纲；落地五类场景轮换（隔门/外出/群像/行动/交易，同类连续 ≤2 章、交易章禁纯砍价），`merge_memory.py check-rotation` 自动校验连续违规。

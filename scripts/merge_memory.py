@@ -62,13 +62,14 @@ TABLE_SECTIONS = {
     },
     "章节记录": {
         "target": "ledger/chapter-history.md",
-        "title": "# 连载场景类型与释放当量记录（Chapter History）",
-        "headers": ["章号", "场景类型", "释放等级", "主要对手", "备注"],
+        "title": "# 连载场景类型、空间扩张、误判与释放当量记录（Chapter History）",
+        "headers": ["章号", "场景类型", "释放等级", "主要对手", "空间区", "误判类型", "备注"],
     },
 }
 
 SCENE_TYPES = ("隔门", "外出", "群像", "行动", "交易")
 RELEASE_TIERS = ("止损型", "获利型", "压制型")
+MISJUDGMENT_TYPES = ("无", "信息误判", "时机误判", "人心误判", "代价低估")
 
 LIST_SECTIONS = {
     "不可逆事件": "memory/timeline.md",
@@ -143,6 +144,7 @@ def _empty_state() -> dict:
         "resources": {},
         "props": {},
         "spatial": {},
+        "activity_radius": [],
         "protagonist_hypotheses": {},
         "chapter_history": [],
     }
@@ -330,19 +332,34 @@ def _apply_buckets_to_state(state: dict, chapter_label: str, ch_no: int | None, 
             "updated_chapter": _extract_first_int(cols[4]) or ch_val,
         }
 
-    # 9. 连载章节记录（场景类型 + 释放当量等级，按章号去重 upsert）
+    # 9. 连载章节记录（场景类型 + 释放等级 + 空间区 + 误判类型，兼容 5 列与 7 列）
     hist_by_ch = {int(h["chapter"]): h for h in state.get("chapter_history", []) if h.get("chapter")}
     for row in buckets.get("章节记录", []):
-        cols = (_split_md_row(row) + [""] * 5)[:5]
-        rec_ch = _extract_first_int(cols[0]) or ch_val
+        raw_cols = _split_md_row(row)
+        rec_ch = _extract_first_int(raw_cols[0]) if raw_cols else None
+        rec_ch = rec_ch or ch_val
         if rec_ch > 0:
+            if len(raw_cols) >= 7:
+                loc_zone = raw_cols[4]
+                mis_type = raw_cols[5] or "无"
+                note = raw_cols[6]
+            else:
+                padded = (raw_cols + [""] * 5)[:5]
+                loc_zone = ""
+                mis_type = "无"
+                note = padded[4]
+            padded_head = (raw_cols + [""] * 4)[:4]
             hist_by_ch[rec_ch] = {
                 "chapter": rec_ch,
-                "scene_type": cols[1],
-                "release_tier": cols[2],
-                "opponent": cols[3],
-                "note": cols[4],
+                "scene_type": padded_head[1],
+                "release_tier": padded_head[2],
+                "opponent": padded_head[3],
+                "location_zone": loc_zone,
+                "misjudgment_type": mis_type,
+                "note": note,
             }
+            if loc_zone and loc_zone not in state["activity_radius"]:
+                state["activity_radius"].append(loc_zone)
     if hist_by_ch:
         state["chapter_history"] = [hist_by_ch[k] for k in sorted(hist_by_ch)]
 
@@ -455,6 +472,8 @@ def project_state_to_ledgers(root: Path, state: dict) -> list[str]:
                 h.get("scene_type", ""),
                 h.get("release_tier", ""),
                 h.get("opponent", ""),
+                h.get("location_zone", ""),
+                h.get("misjudgment_type", "无"),
                 h.get("note", ""),
             ]
             for h in state["chapter_history"]
@@ -771,17 +790,21 @@ def check_rotation_and_release(
     project_dir: Path,
     next_scene_type: str | None = None,
     next_release_tier: str | None = None,
+    next_location_zone: str | None = None,
+    next_misjudgment_type: str | None = None,
 ) -> dict:
-    """检查场景类型轮换（同类连续 <=2 章，交易章禁纯砍价）与释放当量配比（每3章>=1压制型，止损型连续<=2章）。"""
+    """检查场景轮换、释放配比、地图扩张（每5章>=1新空间、同空间连续<=2）与误判去套路（每3章1-2次、同类连续<=1）。"""
     root = project_dir.resolve(strict=True)
     state = load_story_state(root)
     history = list(state.get("chapter_history", []))
     simulated = list(history)
-    if next_scene_type or next_release_tier:
+    if any((next_scene_type, next_release_tier, next_location_zone, next_misjudgment_type)):
         simulated.append({
             "chapter": (history[-1]["chapter"] + 1) if history else 1,
             "scene_type": next_scene_type or "",
             "release_tier": next_release_tier or "",
+            "location_zone": next_location_zone or "",
+            "misjudgment_type": next_misjudgment_type or "无",
         })
 
     warnings: list[dict] = []
@@ -801,7 +824,7 @@ def check_rotation_and_release(
             "message": "下一章为「交易」场景：必须搭配非交易副线或冲突升级，禁止整章砍价",
         })
 
-    # 2. 止损型连续 <= 2 章
+    # 2. 止损型连续 <= 2 章；每 3 章 >= 1 压制型
     if len(simulated) >= 3:
         rtail3 = [x.get("release_tier", "") for x in simulated[-3:]]
         if rtail3 == ["止损型", "止损型", "止损型"]:
@@ -812,15 +835,67 @@ def check_rotation_and_release(
         if all(r in RELEASE_TIERS for r in rtail3) and "压制型" not in rtail3:
             warnings.append({
                 "code": "SUPPRESS_RELEASE_DUE",
-                "message": "最近 3 章窗口内无「压制型」释放（配比要求每 3 章至少 1 次压制型），建议本章安排对手当场吃瘪或地位翻转",
+                "message": "最近 3 章窗口内无「压制型」释放（配比要求每 3 章至少 1 次压制型，须对手吃瘪且主角地位上升）",
             })
 
+    # 3. 地图扩张：连续 3 章同一空间标软伤；每 5 章至少 1 个新空间
+    if len(simulated) >= 3:
+        ltail3 = [x.get("location_zone", "").strip() for x in simulated[-3:]]
+        if ltail3[0] and ltail3[0] == ltail3[1] == ltail3[2]:
+            warnings.append({
+                "code": "SAME_LOCATION_STREAK",
+                "message": f"空间区「{ltail3[0]}」已连续 3 章未切换（审稿标软伤），建议向楼外/地下/邻栋/街道拓展",
+            })
+    if len(simulated) >= 5:
+        ltail5 = [x.get("location_zone", "").strip() for x in simulated[-5:]]
+        if all(ltail5) and len(set(ltail5)) == 1:
+            warnings.append({
+                "code": "MAP_EXPANSION_DUE",
+                "message": f"最近 5 章均困在「{ltail5[0]}」（每 5 章至少拓展 1 个带新势力或新规则的新空间）",
+            })
+
+    # 4. 误判去套路：同类型连续 <= 1 次；每 3 章 1-2 次（连 3 章皆误判提醒）
+    if len(simulated) >= 2:
+        m_prev = simulated[-2].get("misjudgment_type", "无") or "无"
+        m_cur = simulated[-1].get("misjudgment_type", "无") or "无"
+        if m_cur != "无" and m_cur == m_prev:
+            warnings.append({
+                "code": "MISJUDGMENT_REPEAT",
+                "message": f"误判类型「{m_cur}」连续两章重复（同类型连续上限 ≤1 次），请轮换为其他类型或改为无误判章",
+            })
+    if len(simulated) >= 3:
+        mtail3 = [x.get("misjudgment_type", "无") or "无" for x in simulated[-3:]]
+        if all(m != "无" for m in mtail3):
+            warnings.append({
+                "code": "MISJUDGMENT_OVERUSE",
+                "message": "连续 3 章均安排主角误判（配额为每 3 章 1–2 次，防套路化），建议本章改为无误判并用代价或对手强招撑张力",
+            })
+
+    mis_dist: dict[str, int] = {}
+    for item in simulated:
+        mt = item.get("misjudgment_type", "无") or "无"
+        if mt != "无":
+            mis_dist[mt] = mis_dist.get(mt, 0) + 1
+
+    blocking_codes = {
+        "SCENE_TYPE_STREAK",
+        "STOP_LOSS_STREAK",
+        "SUPPRESS_RELEASE_DUE",
+        "SAME_LOCATION_STREAK",
+        "MAP_EXPANSION_DUE",
+        "MISJUDGMENT_REPEAT",
+        "MISJUDGMENT_OVERUSE",
+    }
     return {
         "history_count": len(history),
         "recent_history": history[-5:],
+        "activity_radius": state.get("activity_radius", []),
+        "misjudgment_distribution": mis_dist,
         "next_scene_type": next_scene_type,
         "next_release_tier": next_release_tier,
-        "ok": not any(w["code"] in ("SCENE_TYPE_STREAK", "STOP_LOSS_STREAK", "SUPPRESS_RELEASE_DUE") for w in warnings),
+        "next_location_zone": next_location_zone,
+        "next_misjudgment_type": next_misjudgment_type,
+        "ok": not any(w["code"] in blocking_codes for w in warnings),
         "warnings": warnings,
         "unverified_hypotheses": [
             {"id": k, "claim": v.get("claim", "")}
@@ -867,10 +942,12 @@ def main(argv: list[str] | None = None) -> int:
     p_chk.add_argument("--foreshadow-gap", type=int, default=8, help="伏笔无窗口默认停滞阈值（默认 8 章）")
     p_chk.add_argument("--json", action="store_true", help="输出 JSON")
 
-    p_rot = sub.add_parser("check-rotation", help="检查场景类型轮换与释放当量配比，并输出未证实推测清单")
+    p_rot = sub.add_parser("check-rotation", help="检查场景轮换、地图扩张、误判分布与释放配比")
     p_rot.add_argument("project_dir", help="作品根目录")
     p_rot.add_argument("--next-scene-type", choices=SCENE_TYPES, help="计划中的下一章场景类型")
     p_rot.add_argument("--next-release-tier", choices=RELEASE_TIERS, help="计划中的下一章释放等级")
+    p_rot.add_argument("--next-location-zone", help="计划中的下一章空间区（如 本栋楼/地下B2/邻栋/街道）")
+    p_rot.add_argument("--next-misjudgment-type", choices=MISJUDGMENT_TYPES, help="计划中的下一章误判类型")
     p_rot.add_argument("--json", action="store_true", help="输出 JSON")
 
     args = parser.parse_args(argv)
@@ -900,6 +977,8 @@ def main(argv: list[str] | None = None) -> int:
                 Path(args.project_dir),
                 next_scene_type=args.next_scene_type,
                 next_release_tier=args.next_release_tier,
+                next_location_zone=args.next_location_zone,
+                next_misjudgment_type=args.next_misjudgment_type,
             )
         else:
             res = check_stale_ledgers(
