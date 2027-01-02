@@ -27,20 +27,24 @@
   - **黄金三章专项**：第 1 章前三段立异常与处境、第 2 章验筹码边界与首次博弈、第 3 章给首轮清晰兑现并甩出驱动未来 10 章的大钩子（按需加载 [cards/opening-hook.md](../cards/opening-hook.md)、[cards/chapter-cliffhanger.md](../cards/chapter-cliffhanger.md)）；
   - **卷纲与批量章纲**：按 3–5 章一个核心循环排好“压迫 → 博弈 → 兑现 → 喘息”波浪，再拆到每章 2–3 行章纲。
 
-### 4. 单章走向决策 → 扩充版单页场景卡
-1. **读前情、查台账与取模式卡（连载续写必做）**：
-   - 运行 `python scripts/collect_context.py <PROJECT_DIR> --chapter <N> --max-chars 3000` 安全读取已确认前情（自动拦截未来章节与未来剧透行）；
-   - 运行 `python scripts/merge_memory.py check-stale <PROJECT_DIR> --chapter <N>` 查看久未出场角色与逾期伏笔（**只提醒不阻断**）；
+### 4. 动态细纲与场景轮换 → 扩充版单页场景卡（DOME 机制）
+1. **基于当前状态只展开下一章细纲（不锁死全书走向）**：
+   - 运行 `python scripts/collect_context.py <PROJECT_DIR> --chapter <N> --max-chars 3000` 安全读取已确认前情（写手需要核对旧章物品/台词细节时可运行 `--search "<关键词>"`）；
+   - 运行 `python scripts/merge_memory.py check-rotation <PROJECT_DIR> --next-scene-type <类型> --next-release-tier <等级>` 查询状态账事实、未证实推测清单，并自动校验两项连载配比：
+     - **五类场景轮换**：`隔门 / 外出 / 群像 / 行动 / 交易`，**同类连续 ≤2 章**；`交易` 章必须搭配非交易副线或冲突升级，禁止整章砍价；
+     - **三级释放配比**：`止损型 / 获利型 / 压制型`，**每 3 章至少 1 次压制型，止损型连续 ≤2 章**；
+   - 运行 `python scripts/merge_memory.py check-stale <PROJECT_DIR> --chapter <N>` 查看久未出场角色与逾期伏笔（只提醒不阻断）；
    - （若项目已有 `distill/patterns/`）运行 `python scripts/pattern_index.py search <PROJECT_DIR>/distill/patterns --query "<本章冲突关键词>"` 检索 2–3 张高置信模式卡辅助填场景卡。
-2. **给 2–3 套真正不同的走向**（标注推荐方案，每套 5–7 行）：
+2. **给 2–3 套真正不同的下一章细纲方案**（标注推荐方案，每套 5–7 行，明确场景类型 / 对手 / 释放等级 / 新信息点）：
    - **开场画面与核心冲突**：主角要做成什么、谁/什么在硬拦他？
-   - **对手最优解**：反派按自身利益最合理的出招是什么？
-   - **破局筹码与代价**：主角凭什么已有筹码撬动局面？付出什么代价？
-   - **本章兑现点与章末钩子**：情绪如何翻转？结尾局势发生什么不可逆变化？
-3. **停点与多样性防同构**：
+   - **对手三问与最优打法**：每个对手知道什么、想要什么、最合理的出招是什么？
+   - **破局筹码、合理误判与代价**：主角凭什么已有筹码撬动局面？犯哪条合情理误判、付什么代价？
+   - **释放等级与章末钩子**：本章是止损型/获利型/压制型？结尾局势发生什么不可逆变化？
+3. **停点、多样性防同构与前置行动级批评**：
    - 等作者拍板后，展开为 1 页 [templates/scene-card.md](../templates/scene-card.md)；
-   - **必抽分叉约束**：运行 `python scripts/branch_constraint.py --seed <N>` 从 `templates/branch-constraints.json`（四类 × 6 条 = 24 条）抽取 1 条写入场景卡并记录约束 ID；**同一场景连写多稿时必须使用 `--exclude <已用ID>` 更换约束，严禁同约束重复生成**；
-   - **必写避开走向**：按 [distill/ANTI_CLICHE.md](../distill/ANTI_CLICHE.md) 列出本场景最容易写出的 3 条模型先验套路骨架，填入场景卡「避开走向」字段，再转入 [modes/write.md](write.md)。*(仅当作者明确要求“直通出章”且无设定冲突时，可直接选用推荐方案进执笔。)*
+   - **必抽分叉约束**：运行 `python scripts/branch_constraint.py --combo --seed <N>` 从 40 条约束池组合抽取并记录全部 ID 与种子（连写多稿用 `--exclude` 防重复）；
+   - **必写避开走向**：按 [distill/ANTI_CLICHE.md](../distill/ANTI_CLICHE.md) 列出 3 条默认套路骨架；
+   - **前置行动级批评（MAGNET 审稿前移）**：进入执笔前，先按 [modes/review.md](review.md) 对场景卡执行「行动级批评」，审查对手行动是否最优打法、是否与前章同构、泄漏动机是否成立；不合格直接打回改细纲，通过后登记 `gate_check.py mark --event action-critique-pass` 与 `scene-confirmed`，且上一章已完成状态更新，方可转入 [modes/write.md](write.md)。
 
 ### 5. 旧稿逆向导入
 若作者已有存稿章节，按 [cards/import-manuscript.md](../cards/import-manuscript.md) 逆向梳理设定、人物语言指纹与 `ledger/` 初始三表，**严禁覆盖原稿**，所有反推内容标注 `[反推-待作者确认]`。

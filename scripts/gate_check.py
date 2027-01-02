@@ -53,8 +53,10 @@ def _chapter_rec(state: dict, chapter: int) -> dict:
     if key not in state["chapters"]:
         state["chapters"][key] = {
             "scene_card_confirmed": False,
+            "action_critique_verdict": None,
             "review_verdict": None,
             "delta_confirmed": False,
+            "state_updated": False,
             "updated_at": None,
         }
     return state["chapters"][key]
@@ -67,6 +69,11 @@ def mark_event(project_dir: Path, chapter: int, event: str) -> dict:
     rec = _chapter_rec(state, chapter)
     if event == "scene-confirmed":
         rec["scene_card_confirmed"] = True
+    elif event == "action-critique-pass":
+        rec["action_critique_verdict"] = "PASS"
+    elif event == "action-critique-revise":
+        rec["action_critique_verdict"] = "REVISE"
+        rec["scene_card_confirmed"] = False
     elif event == "review-pass":
         rec["review_verdict"] = "PASS"
     elif event == "review-revise":
@@ -74,6 +81,8 @@ def mark_event(project_dir: Path, chapter: int, event: str) -> dict:
         rec["delta_confirmed"] = False
     elif event == "delta-confirmed":
         rec["delta_confirmed"] = True
+    elif event == "state-updated":
+        rec["state_updated"] = True
     else:
         raise ValueError(f"未知事件: {event}")
     rec["updated_at"] = datetime.now().isoformat(timespec="seconds")
@@ -81,19 +90,46 @@ def mark_event(project_dir: Path, chapter: int, event: str) -> dict:
     return {"chapter": chapter, "event": event, "state": rec}
 
 
-def check_gate(project_dir: Path, chapter: int, stage: str) -> tuple[bool, dict]:
+def check_gate(
+    project_dir: Path,
+    chapter: int,
+    stage: str,
+    require_prev_state: bool = False,
+    require_action_critique: bool = False,
+) -> tuple[bool, dict]:
     if chapter <= 0:
         raise ValueError(f"chapter 必须 >= 1: {chapter}")
     state = load_gate_state(project_dir)
     rec = state.get("chapters", {}).get(str(chapter), {
         "scene_card_confirmed": False,
+        "action_critique_verdict": None,
         "review_verdict": None,
         "delta_confirmed": False,
+        "state_updated": False,
     })
 
-    if stage == "write":
+    if stage == "action-critique":
+        ok = rec.get("action_critique_verdict") == "PASS"
+        reason = None if ok else f"硬门控阻断 [action-critique]：第 {chapter} 章场景卡未通过前置行动级批评，禁止进入执笔。请先修正对手行动清单并登记 action-critique-pass"
+    elif stage == "write":
         ok = bool(rec.get("scene_card_confirmed"))
         reason = None if ok else f"硬门控阻断 [write]：第 {chapter} 章场景卡未经作者确认，禁止进入执笔。请先运行 gate_check.py mark --chapter {chapter} --event scene-confirmed"
+        if ok and require_action_critique and rec.get("action_critique_verdict") != "PASS":
+            ok = False
+            reason = f"硬门控阻断 [write]：第 {chapter} 章场景卡未通过行动级批评（action_critique_verdict={rec.get('action_critique_verdict')!r}），打回构思。"
+        if ok and require_prev_state and chapter > 1:
+            prev_rec = state.get("chapters", {}).get(str(chapter - 1), {})
+            story_state_p = project_dir.resolve(strict=True) / "state" / "story_state.json"
+            prev_in_json = False
+            if story_state_p.exists():
+                try:
+                    st_data = json.loads(read_text_strict(story_state_p))
+                    prev_in_json = int(st_data.get("last_updated_chapter", 0)) >= (chapter - 1)
+                except Exception:
+                    prev_in_json = False
+            if not (prev_rec.get("state_updated") or prev_in_json):
+                ok = False
+                reason = f"硬门控阻断 [write]：第 {chapter - 1} 章尚未完成强制状态更新（story_state.last_updated_chapter < {chapter - 1}），禁止开始写第 {chapter} 章。"
     elif stage == "delta":
         ok = rec.get("review_verdict") == "PASS"
         reason = None if ok else f"硬门控阻断 [delta]：第 {chapter} 章审稿结果为 {rec.get('review_verdict')!r}（非 PASS），禁止生成入账 delta。"
@@ -120,15 +156,25 @@ def main(argv: list[str] | None = None) -> int:
     p_chk = sub.add_parser("check", help="检查指定章节是否允许进入某阶段")
     p_chk.add_argument("project_dir", help="作品根目录")
     p_chk.add_argument("--chapter", type=int, required=True, help="章号")
-    p_chk.add_argument("--stage", required=True, choices=("write", "delta", "merge"), help="目标阶段")
+    p_chk.add_argument("--stage", required=True, choices=("action-critique", "write", "delta", "merge"), help="目标阶段")
+    p_chk.add_argument("--require-prev-state", action="store_true", help="连载强约束：写第 N 章前必须已完成第 N-1 章状态更新")
+    p_chk.add_argument("--require-action-critique", action="store_true", help="连载强约束：写第 N 章前必须已过场景卡行动级批评")
 
-    p_mk = sub.add_parser("mark", help="登记作者确认或审稿结果到 .chapterflow/state.json")
+    p_mk = sub.add_parser("mark", help="登记作者确认、行动批评或状态更新到 .chapterflow/state.json")
     p_mk.add_argument("project_dir", help="作品根目录")
     p_mk.add_argument("--chapter", type=int, required=True, help="章号")
     p_mk.add_argument(
         "--event",
         required=True,
-        choices=("scene-confirmed", "review-pass", "review-revise", "delta-confirmed"),
+        choices=(
+            "scene-confirmed",
+            "action-critique-pass",
+            "action-critique-revise",
+            "review-pass",
+            "review-revise",
+            "delta-confirmed",
+            "state-updated",
+        ),
         help="状态事件",
     )
 
@@ -139,7 +185,13 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(res, ensure_ascii=False, indent=2))
             return 0
         else:
-            ok, res = check_gate(Path(args.project_dir), args.chapter, args.stage)
+            ok, res = check_gate(
+                Path(args.project_dir),
+                args.chapter,
+                args.stage,
+                require_prev_state=args.require_prev_state,
+                require_action_critique=args.require_action_critique,
+            )
             print(json.dumps(res, ensure_ascii=False, indent=2))
             return 0 if ok else 4
     except ValueError as exc:

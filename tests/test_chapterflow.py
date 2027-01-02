@@ -939,6 +939,95 @@ class TestLintFingerprintAndMergeV04(unittest.TestCase):
         self.assertAlmostEqual(m["fourgram_repeat_rate"], round(1 / 11, 4), places=4)
         self.assertEqual(mt.METRICS_SPEC["version"], "chapterflow.metrics.v1")
 
+    def test_28_v065_serialization_state_rotation_jit_and_physics_lint(self):
+        """v0.6.5：状态四层扩容、上一章强制入账闸、旧章检索、场景/释放轮换、JIT上下文包与跨题材/门缝Lint。"""
+        import assemble_pack as ap
+        import collect_context as cc
+        import gate_check as gc
+        import lint_prose as lp
+        import merge_memory as mm
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "drafts").mkdir()
+            (root / "chapters").mkdir()
+            (root / "chapters" / "ch01.md").write_text("陆远把半板布洛芬塞进书桌抽屉最里层。\n\n门外零下三十五度。\n", encoding="utf-8")
+            (root / "chapters" / "ch03.md").write_text("未来第三章秘密：地下室藏着发电机。\n", encoding="utf-8")
+
+            # 1. 状态四层扩容（道具/空间/主角推测/章节记录）+ 投影
+            d1 = root / "drafts" / "d1.md"
+            d1.write_text(
+                "- **对应章节**：第 1 章\n\n"
+                "## 道具账\n| 道具 | 当前位置 | 持有者 | 状态 | 更新章 |\n|---|---|---|---|---|\n| 半板布洛芬 | 书桌抽屉 | 陆远 | 剩余4片 | 第1章 |\n\n"
+                "## 空间账\n| 位置对象 | 当前状态与布置 | 物理约束/触发条件 | 更新章 |\n|---|---|---|---|\n| 602门槛外 | 撒碎玻璃+撤脚垫 | 薄胶底鞋踩中打滑 | 第1章 |\n\n"
+                "## 主角推测\n| 编号 | 推测内容 | 依据来源 | 证实状态 | 更新章 |\n|---|---|---|---|---|\n| H-01 | 三成抽水归小王 | 门缝碎片窃听 | 未证实 | 第1章 |\n\n"
+                "## 章节记录\n| 章号 | 场景类型 | 释放等级 | 主要对手 | 备注 |\n|---|---|---|---|---|\n"
+                "| 第1章 | 隔门 | 止损型 | 老陈 | 拆撬门 |\n"
+                "| 第2章 | 隔门 | 止损型 | 赵明 | 换磁卡 |\n",
+                encoding="utf-8",
+            )
+            mm.apply_memory_delta(root, d1, confirm=True)
+            st = mm.load_story_state(root)
+            self.assertEqual(st["props"]["半板布洛芬"]["location"], "书桌抽屉")
+            self.assertIn("602门槛外", st["spatial"])
+            self.assertFalse(st["protagonist_hypotheses"]["H-01"]["verified"])
+            self.assertTrue((root / "ledger" / "props.md").exists())
+            self.assertTrue((root / "ledger" / "hypotheses.md").exists())
+
+            # 2. 场景轮换与释放配比校验（连续3章隔门 + 连续3章止损 + 缺压制型）
+            rot_bad = mm.check_rotation_and_release(root, next_scene_type="隔门", next_release_tier="止损型")
+            bad_codes = {w["code"] for w in rot_bad["warnings"]}
+            self.assertFalse(rot_bad["ok"])
+            self.assertIn("SCENE_TYPE_STREAK", bad_codes)
+            self.assertIn("STOP_LOSS_STREAK", bad_codes)
+            self.assertIn("SUPPRESS_RELEASE_DUE", bad_codes)
+
+            rot_ok = mm.check_rotation_and_release(root, next_scene_type="行动", next_release_tier="压制型")
+            self.assertTrue(rot_ok["ok"])
+
+            rot_trade = mm.check_rotation_and_release(root, next_scene_type="交易", next_release_tier="压制型")
+            self.assertIn("TRADE_SUBPLOT_REQUIRED", {w["code"] for w in rot_trade["warnings"]})
+
+            # 3. 门控：写第3章前强制校验第2章状态更新 + 行动级批评门控
+            gc.mark_event(root, 3, "scene-confirmed")
+            ok_blk, res_blk = gc.check_gate(root, 3, "write", require_prev_state=True, require_action_critique=True)
+            self.assertFalse(ok_blk)
+            self.assertIn("行动级批评", res_blk["reason"])
+
+            gc.mark_event(root, 3, "action-critique-pass")
+            ok_blk2, res_blk2 = gc.check_gate(root, 3, "write", require_prev_state=True, require_action_critique=True)
+            self.assertFalse(ok_blk2)
+            self.assertIn("状态更新", res_blk2["reason"])
+
+            gc.mark_event(root, 2, "state-updated")
+            ok_pass, _ = gc.check_gate(root, 3, "write", require_prev_state=True, require_action_critique=True)
+            self.assertTrue(ok_pass)
+
+            # 4. 旧章原文检索（命中 ch01，不泄漏 ch03 未来章）
+            srch = cc.search_prior_chapters(root, chapter=2, query="抽屉 发电机")
+            self.assertEqual(srch["hit_count"], 1)
+            self.assertEqual(srch["hits"][0]["chapter"], 1)
+
+            # 5. assemble_pack 即时上下文包：包头含注入清单与 token 估算，投影含道具/空间/未证实推测
+            sc = root / "drafts" / "sc3.md"
+            sc.write_text("# 场景卡\n- **场景类型**：行动\n- **释放当量等级**：压制型\n- 主角赴B2水泵间反制老陈。\n", encoding="utf-8")
+            pack = ap.assemble_write_pack(root, chapter=2, scene_card_path=sc)
+            self.assertEqual(pack["scene_type"], "行动")
+            self.assertIn("注入清单", pack["pack_text"])
+            self.assertIn("tokens", pack["pack_text"])
+            self.assertIn("半板布洛芬@书桌抽屉", pack["pack_text"])
+            self.assertIn("未经剧情证实严禁写成事实", pack["pack_text"])
+
+        # 6. lint_prose 跨题材碎段警告（无 --platform）与门缝递面碗物理警告
+        choppy_urban = "\n\n".join([f"第{i}段都市异能短句测试，只有二十几个字就立刻换行。" for i in range(1, 12)])
+        res_u = lp.lint_text(choppy_urban)
+        self.assertIn("AVG_PARA_OUT_OF_BAND", {w["code"] for w in res_u["soft_warnings"]})
+
+        gap_bad = "陆远扣死防盗链拉开十厘米窄缝，顺手把一只热气腾腾的搪瓷面碗从缝里递了出去。\n"
+        self.assertIn("DOOR_GAP_PHYSICS", {w["code"] for w in lp.lint_text(gap_bad)["soft_warnings"]})
+        gap_ok = "陆远扣死防盗链拉开十厘米窄缝，避开大号搪瓷面碗，改递口径七厘米的细口保温杯。\n"
+        self.assertNotIn("DOOR_GAP_PHYSICS", {w["code"] for w in lp.lint_text(gap_ok)["soft_warnings"]})
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

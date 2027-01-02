@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.5] - 2027-01-02 — 连载工程升级（状态四层扩容、动态轮换、行动级批评、即时上下文与释放分级）
+- **叙事状态追踪扩容（NstAgent）**：`scripts/merge_memory.py` 的 `story_state.json` 扩容 `props`（道具账：位置/持有者）、`spatial`（空间账：家具/门窗/陷阱）、`protagonist_hypotheses`（主角推测+证实状态，未证实严禁写成事实）与 `chapter_history`，自动投影 `ledger/props.md`、`spatial.md`、`hypotheses.md`、`chapter-history.md`；`gate_check.py` 新增 `--require-prev-state` 强制上一章状态入账才可写下章；`collect_context.py` 新增 `--search` 安全检索旧章原文细节。
+- **动态细纲与场景轮换（DOME）**：`modes/conceive.md` 改为基于当前状态只展开下一章细纲；落地五类场景轮换（隔门/外出/群像/行动/交易，同类连续 ≤2 章、交易章禁纯砍价），`merge_memory.py check-rotation` 自动校验连续违规。
+- **行动级批评（MAGNET 审稿前移）**：`modes/review.md` 新增场景卡前置「行动级批评」审查对手行动清单并输出问题清单，`gate_check.py` 支持 `action-critique-pass` / `action-critique-revise` 门控。
+- **上下文工程（Anthropic JIT）**：`scripts/assemble_pack.py` 按场景类型即时精选注入相关物理速查片段 + 跨题材段均带 + 感官锚点配额 + 对手三问，包头标注注入清单与估算 token 数；`scripts/lint_prose.py` 新增跨题材默认段均带检测（防 29–30 碎段）与 `DOOR_GAP_PHYSICS` 门缝递物尺寸检测。
+- **释放当量分级**：`templates/scene-card.md`、`modes/review.md`、`eval/README.md` 与 `check-rotation` 落地三级释放（止损型/获利型/压制型，每 3 章 ≥1 压制型、止损连续 ≤2 章，名不副实降级记录）；全量 **28/28 回归测试通过**。
+
 ## [0.6.4] - 2027-01-02 — 对手智商下限、主角合理误判、物理速查表与六层评测协议
 - **对手智力下限与泄漏动机**：`craft/write-positive.md` 与 `craft/logic-principles.md` 明确对手信息泄漏四类合法动机（试探/威胁/内讧失控/放饵）及窃听碎片+允许误推操作法；`templates/scene-card.md` 新增「对手三问登记表（知道/想要/最优打法）」，`modes/review.md` 升级逐对手核查。
 - **主角失误配额与信息限流**：`craft/write-positive.md` 新增第 14 条「每章 ≥1 次合理误判或可见代价（防零失误剧本感）」与第 15 条「新人物/势力/算计每章 ≤3 个、间隔 ≥400 字、每点后留一拍消化」；同步更新 `cards/concept-budget.md` 与 `templates/scene-card.md`。

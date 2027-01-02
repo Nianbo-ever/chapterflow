@@ -136,6 +136,23 @@ def _render_state_projection(root: Path) -> tuple[str, str]:
             lines.append("【关键资源具体数字账（执笔提及筹码时必须写具体数字，严禁写“囤了不少”）】")
             for rname, r in st["resources"].items():
                 lines.append(f"- {rname}（持有人:{r.get('holder','')}）：{r.get('status','')}｜变更:{r.get('last_change','')}")
+        if st.get("props"):
+            lines.append("【关键道具账（防道具瞬移，取出前必写移动动作）】")
+            for pname, p in st["props"].items():
+                lines.append(f"- {pname}@{p.get('location','')}（持有:{p.get('holder','')}｜{p.get('status','')}｜ch{p.get('updated_chapter','?')}）")
+        if st.get("spatial"):
+            lines.append("【空间与陷阱账（门窗/家具/机关当前状态）】")
+            for sname, s in st["spatial"].items():
+                lines.append(f"- {sname}：{s.get('state','')}（约束:{s.get('constraint','')}）")
+        unverified = {k: v for k, v in st.get("protagonist_hypotheses", {}).items() if not v.get("verified")}
+        if unverified:
+            lines.append("【主角未证实推测清单（未经剧情证实严禁写成事实）】")
+            for hid, h in unverified.items():
+                lines.append(f"- {hid}：{h.get('claim','')}（依据:{h.get('evidence','')}｜未证实）")
+        if st.get("chapter_history"):
+            tail_h = st["chapter_history"][-3:]
+            summary_h = " → ".join(f"ch{x.get('chapter')}:{x.get('scene_type')}/{x.get('release_tier')}" for x in tail_h)
+            lines.append(f"【近三章轮换记录】{summary_h}")
         open_f = {k: v for k, v in st["open_commitments"].items() if not any(d in str(v.get("status", "")) for d in ("已兑现", "已回收", "已关闭"))}
         if open_f:
             lines.append("【待兑现承诺/伏笔】")
@@ -154,6 +171,36 @@ def _render_state_projection(root: Path) -> tuple[str, str]:
                 chunks.append(txt)
                 sources.append(f"ledger/{name}")
     return "\n\n".join(chunks), ", ".join(sources) if sources else "none"
+
+
+def _detect_scene_type(scene_text: str) -> str:
+    head = scene_text[:600]
+    for st in ("群像", "外出", "行动", "交易", "隔门"):
+        if st in head:
+            return st
+    return "隔门"
+
+
+def _build_jit_context_card(scene_type: str) -> tuple[str, list[str]]:
+    """v0.6.5 上下文工程：按场景类型即时精选最小高信号片段（物理速查相关条目 + 统一段均带 + 锚点配额 + 对手三问 + 1-2 典型例）。"""
+    phys_snippets = {
+        "隔门": ("物理速查[门锁/递物尺寸]", "防盗链门缝约8-12cm，仅可递≤7-8cm细口保温杯/袋面/卡片，禁递15cm面碗；B级锁无铺垫禁技术秒开。"),
+        "交易": ("物理速查[递物尺寸/防纯砍价]", "递物严守门缝口径与低温物性；交易章必带非交易副线或冲突升级，禁整章砍价。"),
+        "行动": ("物理速查[陷阱四维/门锁]", "陷阱逐项对数承重/角度/材料/触发：碎玻璃对薄胶底鞋刺痛打滑，不扎穿2cm军靴；细鱼线仅告警不绊人。"),
+        "外出": ("物理速查[绳索/燃料低温]", "-30°C以下0号柴油凝结须用-35号或回温；锂电低温掉电30%-50%；麻绳结冰承重下降。"),
+        "群像": ("物理速查[群像段均/声音]", "群像3人以上每人≥1句职业身份台词，单一指控不复读；每2-3轮对话插动作段合并碎段，段均稳落35-50字。"),
+    }
+    p_tag, p_text = phys_snippets.get(scene_type, phys_snippets["隔门"])
+    para_band = "35-50" if scene_type == "群像" else "35-55"
+    manifest = [p_tag, f"段均带{para_band}", "锚点配额3-5", "对手三问+泄漏动机", "主角合理误判>=1"]
+    lines = [
+        f"- **{p_tag}**：{p_text}",
+        f"- **跨题材统一段均带**：{para_band} 字（防碎电报体）；对话占比 25%-45%。",
+        "- **感官锚点配额**：每章 3-5 个（开篇/转折/章末），取材场景内物件（正例：“冷气贴脚踝像冰箱抽屉抽开一格”；禁“像刀子/破风箱”）。",
+        "- **对手三问与泄漏动机**：每个对手按「知道/想要/最优打法」行动；信息外泄仅限试探/威胁/内讧失控/放饵，窃听只得碎片+主角推理（允许误推）。",
+        "- **主角合理误判与释放**：每章 ≥1 次信息不足下的合理误判或可见代价；当章 60%-85% 兑现须匹配场景卡登记的释放等级（止损/获利/压制）。",
+    ]
+    return "\n".join(lines), manifest
 
 
 def _extract_scene_positioning(scene_text: str) -> str | None:
@@ -284,11 +331,12 @@ def assemble_write_pack(
     pack_text = "\n\n".join(pack_chunks)
     pack_source = ", ".join(pack_sources) if pack_sources else "none"
 
-    # 6. 书卡精简版 + 正向执笔清单
+    # 6. 书卡精简版 + 即时精选高信号上下文卡（v0.6.5 替代全量硬截 write-positive.md）
     book_card_path = root / "book-card.md"
     book_card_text = read_text_strict(book_card_path).strip() if (book_card_path.exists() and is_within_root(root, book_card_path)) else ""
-    pos_path = SKILL_ROOT / "craft" / "write-positive.md"
-    positive_text = read_text_strict(pos_path).strip() if (include_positive and pos_path.exists()) else ""
+    scene_type = _detect_scene_type(scene_text)
+    jit_text, jit_manifest = _build_jit_context_card(scene_type) if include_positive else ("", [])
+    positive_text = jit_text
 
     # 先按单项预算裁剪
     trim_log: list[str] = []
@@ -296,7 +344,7 @@ def assemble_write_pack(
         {"key": "scene_card", "title": "本章单页场景卡", "source": scene_card_path.name, "text": scene_text, "cap": 1500, "tail": False, "priority": 1},
         {"key": "prev_tail", "title": "上一章结尾原文（声音连续性锚点）", "source": tail_source, "text": tail_text, "cap": tail_budget, "tail": True, "priority": 0},
         {"key": "ledger", "title": "状态台账投影（事实与信息边界）", "source": ledger_source, "text": ledger_text, "cap": ledger_budget, "tail": False, "priority": 2},
-        {"key": "positive", "title": "正向执笔清单", "source": "craft/write-positive.md" if positive_text else "none", "text": positive_text, "cap": 700, "tail": False, "priority": 3},
+        {"key": "positive", "title": f"即时高信号规程卡（场景类型:{scene_type}）", "source": f"jit:{scene_type}" if positive_text else "none", "text": positive_text, "cap": 800, "tail": False, "priority": 3},
         {"key": "book_card", "title": "书卡核心锚点", "source": "book-card.md" if book_card_text else "none", "text": book_card_text, "cap": 500, "tail": False, "priority": 4},
         {"key": "patterns", "title": "检索命中的结构模式卡", "source": patterns_source, "text": patterns_text, "cap": pattern_budget, "tail": False, "priority": 5},
         {"key": "anchors", "title": "作者自有文风锚段（MMR）", "source": anchors_source, "text": anchors_text, "cap": anchor_budget, "tail": False, "priority": 6},
@@ -332,14 +380,17 @@ def assemble_write_pack(
 
     active_parts = [p for p in active_parts if p["text"]]
 
-    # 构造带透明来源与裁剪标注的包头
+    # 构造带透明来源、即时注入清单与估算 token 数的包头
     source_summary = " | ".join(f"{p['key']}={p['source']}({len(p['text'])}字)" for p in active_parts)
     trim_summary = "；".join(trim_log) if trim_log else "无裁剪"
     body_str = "\n\n".join(f"## {p['title']}\n{p['text']}" for p in active_parts)
+    est_tokens = max(1, int(len(body_str) * 0.72))
+    jit_manifest_str = " ".join(jit_manifest) if jit_manifest else "无"
 
     header = (
-        f"# ChapterFlow 正向执笔包（第 {chapter} 章）\n"
+        f"# ChapterFlow 正向执笔包（第 {chapter} 章｜场景类型:{scene_type}）\n"
         f"- **隔离状态**：已排除 `modes/review.md` 与 `craft/mistake-log.md`\n"
+        f"- **注入清单**：{jit_manifest_str}，正文包共约 {len(body_str)} 字（~{est_tokens} tokens）\n"
         f"- **来源明细**：{source_summary}\n"
         f"- **裁剪记录**：{trim_summary}\n"
         f"---\n\n"
@@ -350,6 +401,9 @@ def assemble_write_pack(
 
     return {
         "chapter": chapter,
+        "scene_type": scene_type,
+        "injection_manifest": jit_manifest,
+        "estimated_tokens": est_tokens,
         "char_count": len(full_pack),
         "max_total_chars": max_total_chars,
         "isolated": True,

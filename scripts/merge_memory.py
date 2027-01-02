@@ -45,7 +45,30 @@ TABLE_SECTIONS = {
         "title": "# 伏笔与承诺/兑现台账（Foreshadowing Ledger）",
         "headers": ["编号", "埋设章", "伏笔/读者承诺内容", "预期兑现窗口", "状态", "备注/实际兑现章"],
     },
+    "道具账": {
+        "target": "ledger/props.md",
+        "title": "# 关键道具位置与持有者台账（Props Ledger）",
+        "headers": ["道具", "当前位置", "持有者", "状态", "更新章"],
+    },
+    "空间账": {
+        "target": "ledger/spatial.md",
+        "title": "# 空间布置与机关陷阱台账（Spatial Ledger）",
+        "headers": ["位置对象", "当前状态与布置", "物理约束/触发条件", "更新章"],
+    },
+    "主角推测": {
+        "target": "ledger/hypotheses.md",
+        "title": "# 主角推测清单与证实状态（Protagonist Hypotheses）",
+        "headers": ["编号", "推测内容", "依据来源", "证实状态", "更新章"],
+    },
+    "章节记录": {
+        "target": "ledger/chapter-history.md",
+        "title": "# 连载场景类型与释放当量记录（Chapter History）",
+        "headers": ["章号", "场景类型", "释放等级", "主要对手", "备注"],
+    },
 }
+
+SCENE_TYPES = ("隔门", "外出", "群像", "行动", "交易")
+RELEASE_TIERS = ("止损型", "获利型", "压制型")
 
 LIST_SECTIONS = {
     "不可逆事件": "memory/timeline.md",
@@ -57,7 +80,7 @@ ALL_SECTION_KEYS = tuple(list(TABLE_SECTIONS.keys()) + list(LIST_SECTIONS.keys()
 CHAPTER_NUM_RE = re.compile(r"(?:第\s*(\d+)\s*[章回节]|ch(?:apter)?[_\-\s]*0*(\d+)|\b(\d+)\b)", re.I)
 HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 TABLE_SEP_RE = re.compile(r"^\|[\s\-:|]+\|$")
-HEADER_FIRST_CELLS = {"人物", "角色", "姓名", "编号", "ID", "资源/道具", "资源", "道具"}
+HEADER_FIRST_CELLS = {"人物", "角色", "姓名", "编号", "ID", "资源/道具", "资源", "道具", "位置对象", "章号"}
 
 
 def _configure_utf8() -> None:
@@ -111,13 +134,17 @@ def _split_items(cell: str) -> list[str]:
 
 def _empty_state() -> dict:
     return {
-        "schema": "chapterflow.story_state.v1",
+        "schema": "chapterflow.story_state.v2",
         "last_updated_chapter": 0,
         "world_facts": [],
         "characters": {},
         "character_beliefs": {},
         "open_commitments": {},
         "resources": {},
+        "props": {},
+        "spatial": {},
+        "protagonist_hypotheses": {},
+        "chapter_history": [],
     }
 
 
@@ -268,6 +295,57 @@ def _apply_buckets_to_state(state: dict, chapter_label: str, ch_no: int | None, 
             "note": cols[5],
         }
 
+    # 6. 道具账（关键道具位置/持有者，防道具瞬移）
+    for row in buckets.get("道具账", []):
+        cols = (_split_md_row(row) + [""] * 5)[:5]
+        pname = cols[0]
+        state["props"][pname] = {
+            "location": cols[1],
+            "holder": cols[2],
+            "status": cols[3],
+            "updated_chapter": _extract_first_int(cols[4]) or ch_val,
+        }
+
+    # 7. 空间账（家具/门窗/陷阱位置与物理约束）
+    for row in buckets.get("空间账", []):
+        cols = (_split_md_row(row) + [""] * 4)[:4]
+        sname = cols[0]
+        state["spatial"][sname] = {
+            "state": cols[1],
+            "constraint": cols[2],
+            "updated_chapter": _extract_first_int(cols[3]) or ch_val,
+        }
+
+    # 8. 主角推测清单（未经剧情证实不得写成事实，默认未证实）
+    for row in buckets.get("主角推测", []):
+        cols = (_split_md_row(row) + [""] * 5)[:5]
+        hid = cols[0]
+        v_raw = cols[3] or "未证实"
+        verified = any(k in v_raw for k in ("已证实", "证实", "confirmed")) and ("未证实" not in v_raw)
+        state["protagonist_hypotheses"][hid] = {
+            "claim": cols[1],
+            "evidence": cols[2],
+            "verified": verified,
+            "status_label": "已证实" if verified else "未证实（严禁写成事实）",
+            "updated_chapter": _extract_first_int(cols[4]) or ch_val,
+        }
+
+    # 9. 连载章节记录（场景类型 + 释放当量等级，按章号去重 upsert）
+    hist_by_ch = {int(h["chapter"]): h for h in state.get("chapter_history", []) if h.get("chapter")}
+    for row in buckets.get("章节记录", []):
+        cols = (_split_md_row(row) + [""] * 5)[:5]
+        rec_ch = _extract_first_int(cols[0]) or ch_val
+        if rec_ch > 0:
+            hist_by_ch[rec_ch] = {
+                "chapter": rec_ch,
+                "scene_type": cols[1],
+                "release_tier": cols[2],
+                "opponent": cols[3],
+                "note": cols[4],
+            }
+    if hist_by_ch:
+        state["chapter_history"] = [hist_by_ch[k] for k in sorted(hist_by_ch)]
+
     return state
 
 
@@ -331,6 +409,57 @@ def project_state_to_ledgers(root: Path, state: dict) -> list[str]:
             for name, r in state["resources"].items()
         ]
         _write_table("ledger/resources.md", TABLE_SECTIONS["关键资源"]["title"], TABLE_SECTIONS["关键资源"]["headers"], rows)
+
+    if state.get("props"):
+        rows = [
+            [
+                name,
+                p.get("location", ""),
+                p.get("holder", ""),
+                p.get("status", ""),
+                f"第 {p.get('updated_chapter', 0)} 章" if p.get("updated_chapter") else "",
+            ]
+            for name, p in state["props"].items()
+        ]
+        _write_table("ledger/props.md", TABLE_SECTIONS["道具账"]["title"], TABLE_SECTIONS["道具账"]["headers"], rows)
+
+    if state.get("spatial"):
+        rows = [
+            [
+                name,
+                s.get("state", ""),
+                s.get("constraint", ""),
+                f"第 {s.get('updated_chapter', 0)} 章" if s.get("updated_chapter") else "",
+            ]
+            for name, s in state["spatial"].items()
+        ]
+        _write_table("ledger/spatial.md", TABLE_SECTIONS["空间账"]["title"], TABLE_SECTIONS["空间账"]["headers"], rows)
+
+    if state.get("protagonist_hypotheses"):
+        rows = [
+            [
+                hid,
+                h.get("claim", ""),
+                h.get("evidence", ""),
+                h.get("status_label", "未证实（严禁写成事实）"),
+                f"第 {h.get('updated_chapter', 0)} 章" if h.get("updated_chapter") else "",
+            ]
+            for hid, h in state["protagonist_hypotheses"].items()
+        ]
+        _write_table("ledger/hypotheses.md", TABLE_SECTIONS["主角推测"]["title"], TABLE_SECTIONS["主角推测"]["headers"], rows)
+
+    if state.get("chapter_history"):
+        rows = [
+            [
+                f"第 {h.get('chapter', 0)} 章",
+                h.get("scene_type", ""),
+                h.get("release_tier", ""),
+                h.get("opponent", ""),
+                h.get("note", ""),
+            ]
+            for h in state["chapter_history"]
+        ]
+        _write_table("ledger/chapter-history.md", TABLE_SECTIONS["章节记录"]["title"], TABLE_SECTIONS["章节记录"]["headers"], rows)
 
     if state["open_commitments"]:
         rows = [
@@ -638,6 +767,69 @@ def _update_pattern_lifecycle(
     return updated
 
 
+def check_rotation_and_release(
+    project_dir: Path,
+    next_scene_type: str | None = None,
+    next_release_tier: str | None = None,
+) -> dict:
+    """检查场景类型轮换（同类连续 <=2 章，交易章禁纯砍价）与释放当量配比（每3章>=1压制型，止损型连续<=2章）。"""
+    root = project_dir.resolve(strict=True)
+    state = load_story_state(root)
+    history = list(state.get("chapter_history", []))
+    simulated = list(history)
+    if next_scene_type or next_release_tier:
+        simulated.append({
+            "chapter": (history[-1]["chapter"] + 1) if history else 1,
+            "scene_type": next_scene_type or "",
+            "release_tier": next_release_tier or "",
+        })
+
+    warnings: list[dict] = []
+
+    # 1. 场景类型同类连续 <= 2 章
+    if len(simulated) >= 3:
+        tail3 = [x.get("scene_type", "") for x in simulated[-3:]]
+        if tail3[0] and tail3[0] == tail3[1] == tail3[2]:
+            warnings.append({
+                "code": "SCENE_TYPE_STREAK",
+                "message": f"场景类型「{tail3[0]}」已连续 3 章（上限 ≤2 章），必须切换为其他场景类型（隔门/外出/群像/行动/交易）",
+            })
+
+    if next_scene_type == "交易":
+        warnings.append({
+            "code": "TRADE_SUBPLOT_REQUIRED",
+            "message": "下一章为「交易」场景：必须搭配非交易副线或冲突升级，禁止整章砍价",
+        })
+
+    # 2. 止损型连续 <= 2 章
+    if len(simulated) >= 3:
+        rtail3 = [x.get("release_tier", "") for x in simulated[-3:]]
+        if rtail3 == ["止损型", "止损型", "止损型"]:
+            warnings.append({
+                "code": "STOP_LOSS_STREAK",
+                "message": "释放等级「止损型」已连续 3 章（上限 ≤2 章），本章必须升级为获利型或压制型",
+            })
+        if all(r in RELEASE_TIERS for r in rtail3) and "压制型" not in rtail3:
+            warnings.append({
+                "code": "SUPPRESS_RELEASE_DUE",
+                "message": "最近 3 章窗口内无「压制型」释放（配比要求每 3 章至少 1 次压制型），建议本章安排对手当场吃瘪或地位翻转",
+            })
+
+    return {
+        "history_count": len(history),
+        "recent_history": history[-5:],
+        "next_scene_type": next_scene_type,
+        "next_release_tier": next_release_tier,
+        "ok": not any(w["code"] in ("SCENE_TYPE_STREAK", "STOP_LOSS_STREAK", "SUPPRESS_RELEASE_DUE") for w in warnings),
+        "warnings": warnings,
+        "unverified_hypotheses": [
+            {"id": k, "claim": v.get("claim", "")}
+            for k, v in state.get("protagonist_hypotheses", {}).items()
+            if not v.get("verified")
+        ],
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     _configure_utf8()
     parser = argparse.ArgumentParser(description="ChapterFlow v0.6.0 结构化状态入账、半自动候选提取、台账投影与遗忘提醒")
@@ -675,6 +867,12 @@ def main(argv: list[str] | None = None) -> int:
     p_chk.add_argument("--foreshadow-gap", type=int, default=8, help="伏笔无窗口默认停滞阈值（默认 8 章）")
     p_chk.add_argument("--json", action="store_true", help="输出 JSON")
 
+    p_rot = sub.add_parser("check-rotation", help="检查场景类型轮换与释放当量配比，并输出未证实推测清单")
+    p_rot.add_argument("project_dir", help="作品根目录")
+    p_rot.add_argument("--next-scene-type", choices=SCENE_TYPES, help="计划中的下一章场景类型")
+    p_rot.add_argument("--next-release-tier", choices=RELEASE_TIERS, help="计划中的下一章释放等级")
+    p_rot.add_argument("--json", action="store_true", help="输出 JSON")
+
     args = parser.parse_args(argv)
     try:
         if args.cmd == "propose":
@@ -697,6 +895,12 @@ def main(argv: list[str] | None = None) -> int:
             res = {"projected_ledgers": project_state_to_ledgers(root, state)}
         elif args.cmd == "query-belief":
             res = query_character_belief(Path(args.project_dir), args.character)
+        elif args.cmd == "check-rotation":
+            res = check_rotation_and_release(
+                Path(args.project_dir),
+                next_scene_type=args.next_scene_type,
+                next_release_tier=args.next_release_tier,
+            )
         else:
             res = check_stale_ledgers(
                 Path(args.project_dir),

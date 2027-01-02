@@ -490,6 +490,53 @@ def collect_context(
     }
 
 
+def search_prior_chapters(
+    project_dir: Path,
+    chapter: int,
+    query: str,
+    max_hits: int = 10,
+) -> dict:
+    """在已确认旧章（严格 < chapter，绝不读未来章）中按关键词检索原文细节，防写手遗忘或脑补。"""
+    if chapter <= 1:
+        return {"project_dir": str(project_dir), "target_chapter": chapter, "query": query, "hit_count": 0, "hits": []}
+    if not query.strip():
+        raise ValueError("search query 不能为空")
+    root = project_dir.resolve(strict=True)
+    chap_dir = root / "chapters"
+    hits: list[dict] = []
+    keywords = [k.strip() for k in re.split(r"[\s,，、]+", query.strip()) if k.strip()]
+    if chap_dir.exists() and is_within_root(root, chap_dir):
+        candidates: list[tuple[int, Path]] = []
+        for p in sorted(chap_dir.iterdir()):
+            if not p.is_file() or not is_within_root(root, p):
+                continue
+            ch_no = extract_chapter_number(p)
+            if ch_no is not None and ch_no < chapter:
+                candidates.append((ch_no, p))
+        for ch_no, p in sorted(candidates, key=lambda x: x[0]):
+            raw = read_text_strict(p).replace("\r\n", "\n")
+            paras = [x.strip() for x in re.split(r"\n\s*\n+", raw) if x.strip()]
+            for p_idx, para in enumerate(paras, start=1):
+                if any(kw in para for kw in keywords):
+                    hits.append({
+                        "chapter": ch_no,
+                        "file": p.relative_to(root).as_posix(),
+                        "paragraph": p_idx,
+                        "snippet": para[:160] + ("..." if len(para) > 160 else ""),
+                    })
+                    if len(hits) >= max_hits:
+                        break
+            if len(hits) >= max_hits:
+                break
+    return {
+        "project_dir": root.as_posix(),
+        "target_chapter": chapter,
+        "query": query,
+        "hit_count": len(hits),
+        "hits": hits,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     _configure_utf8()
     parser = argparse.ArgumentParser(description="ChapterFlow v0.4.0 安全前情采集（只读，优先保最近章结尾）")
@@ -504,10 +551,20 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         help="额外读取项目内文件（支持相对路径或项目内绝对路径，可多次指定；项目外路径与符号链接会被拒绝）",
     )
+    parser.add_argument("--search", help="可选：在旧章（< chapter）原文中按关键词检索具体细节（防道具/设定遗忘）")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     args = parser.parse_args(argv)
 
     try:
+        if args.search:
+            res = search_prior_chapters(Path(args.project_dir), chapter=args.chapter, query=args.search)
+            if args.json:
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+            else:
+                print(f"[SEARCH] 第 <{res['target_chapter']} 章检索「{res['query']}」命中 {res['hit_count']} 处：")
+                for h in res["hits"]:
+                    print(f"  - 第{h['chapter']}章 P{h['paragraph']} ({h['file']}): {h['snippet']}")
+            return 0
         res = collect_context(
             Path(args.project_dir),
             chapter=args.chapter,

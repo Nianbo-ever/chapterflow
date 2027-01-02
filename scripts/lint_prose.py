@@ -108,6 +108,11 @@ ENV_CLICHE_RE = re.compile(
 DIALOGUE_TAG_BLOAT_RE = re.compile(
     r"(?:冷笑着|愤怒地|轻声地|缓缓地|淡淡地|冰冷地|不屑地|焦急地|沉声地)(?:开口)?(?:说道|回答道|大喊道|质问道|反问道)"
 )
+# 门缝递物尺寸物理软警告（v0.6.5：窄门缝与大口径物件同段/邻段出现提醒）
+NARROW_GAP_RE = re.compile(r"(?:十厘米|几厘米|一道窄缝|窄门缝|防盗链(?:扣死|拉紧|挂着))")
+WIDE_OBJECT_RE = re.compile(r"(?:面碗|大碗|瓷碗|搪瓷碗|汤锅|大锅|大盆|整箱)")
+GAP_NEGATION_RE = re.compile(r"(?:避开|没端|没拿|改递|放不下|过不去|递不出)")
+DEFAULT_CROSS_GENRE_MIN_PARA = 35.0
 # 平台节奏参数带（v0.6.4 校准：番茄 35-55、群像场景 35-50，仅作软警告不阻断）
 PLATFORM_BANDS = {
     "tomato": {"avg_para": (35.0, 55.0), "dialogue_ratio": (0.28, 0.52)},
@@ -331,10 +336,34 @@ def lint_text(
                 "code": "DIALOGUE_RATIO_OUT_OF_BAND",
                 "message": f"[{platform}] 对话占比 {dialogue_ratio:.1%} 落在参考带 [{d_lo:.0%}, {d_hi:.0%}] 之外（仅作节奏提示）",
             })
-    elif total_words >= 400 and (dialogue_ratio < 0.08 or dialogue_ratio > 0.72):
+    elif total_words >= 200 and avg_para < DEFAULT_CROSS_GENRE_MIN_PARA:
+        soft_warnings.append({
+            "code": "AVG_PARA_OUT_OF_BAND",
+            "message": f"[cross-genre] 段均字数 {avg_para} 低于通用下限 {DEFAULT_CROSS_GENRE_MIN_PARA}（防跨题材滑向碎电报体，建议合并碎段）",
+        })
+    if not (scene_type in SCENE_TYPE_BANDS or (platform and platform in PLATFORM_BANDS)) and total_words >= 400 and (dialogue_ratio < 0.08 or dialogue_ratio > 0.72):
         soft_warnings.append({
             "code": "DIALOGUE_RATIO_NOTICE",
             "message": f"对话占比 {dialogue_ratio:.1%}（仅作节奏提示，不限制文体）",
+        })
+
+    # v0.6.5 门缝递物尺寸物理检测（软警告）
+    door_gap_hits: list[dict] = []
+    for idx, p in enumerate(paragraphs):
+        window = p + ("\n" + paragraphs[idx + 1] if idx + 1 < len(paragraphs) else "")
+        m_gap = NARROW_GAP_RE.search(p)
+        m_obj = WIDE_OBJECT_RE.search(window)
+        if m_gap and m_obj and not GAP_NEGATION_RE.search(window):
+            door_gap_hits.append({
+                "paragraph": idx + 1,
+                "gap": m_gap.group(0),
+                "object": m_obj.group(0),
+            })
+    if door_gap_hits:
+        soft_warnings.append({
+            "code": "DOOR_GAP_PHYSICS",
+            "message": f"检出 {len(door_gap_hits)} 处疑似窄门缝递送大口径物件（例：P{door_gap_hits[0]['paragraph']} {door_gap_hits[0]['gap']} vs {door_gap_hits[0]['object']}），请对照物理速查表核对尺寸",
+            "items": door_gap_hits[:4],
         })
 
     # 结构招式类软警告（仅检出具体命中样本，不替作者决定文体）
