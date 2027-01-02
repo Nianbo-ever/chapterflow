@@ -85,11 +85,11 @@ ENV_CLICHE_RE = re.compile(
 DIALOGUE_TAG_BLOAT_RE = re.compile(
     r"(?:冷笑着|愤怒地|轻声地|缓缓地|淡淡地|冰冷地|不屑地|焦急地|沉声地)(?:开口)?(?:说道|回答道|大喊道|质问道|反问道)"
 )
-# 平台节奏参数带（由 60 本书蒸馏分布与竖屏阅读特性校准，仅作软警告不阻断）
+# 平台节奏参数带（v0.6.2 校准：放宽番茄段均带至 35-55 防电报体，同步校准起点/晋江，仅作软警告不阻断）
 PLATFORM_BANDS = {
-    "tomato": {"avg_para": (25.0, 45.0), "dialogue_ratio": (0.28, 0.52)},
-    "qidian": {"avg_para": (40.0, 90.0), "dialogue_ratio": (0.18, 0.45)},
-    "jjwxc": {"avg_para": (30.0, 70.0), "dialogue_ratio": (0.25, 0.55)},
+    "tomato": {"avg_para": (35.0, 55.0), "dialogue_ratio": (0.28, 0.52)},
+    "qidian": {"avg_para": (50.0, 95.0), "dialogue_ratio": (0.18, 0.45)},
+    "jjwxc": {"avg_para": (40.0, 75.0), "dialogue_ratio": (0.25, 0.55)},
 }
 MULTI_EXCLAM_RE = re.compile(r"[！!]{2,}")
 SUMMARY_ENDING_RE = re.compile(

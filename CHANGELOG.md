@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.2] - 2027-01-02 — 多样性分叉与防电报体质感校准
+- **任务一·场景卡分叉约束池**：新增 `templates/branch-constraints.json`（人物/主角策略/局势/结尾四类 × 6 条 = 24 条）与 `scripts/branch_constraint.py`（支持 `--seed` 复现、`--exclude` 防重、`--inject-scene-card`）；更新 `templates/scene-card.md` 与 `modes/conceive.md`，明确同场景连写多稿必换约束。
+- **任务二·加权随机检索与反套路清单**：`scripts/pattern_index.py` 与 `scripts/assemble_pack.py` 改为置信度加权不放回随机抽样（同场景 5 次实测产出 5 种不同模式卡组合，`--seed` 固定 100% 复现，包头标注抽中卡与权重，支持 `drawn_count` 追踪与 `audit-unused` 审查）；新增 `distill/ANTI_CLICHE.md` 规程并接入 `modes/review.md` 撞车核查。
+- **任务三·段均带放宽与资源账数字具体化**：`packs/platform-tomato.md` 段均带放宽至 **35–55 字**（起点 50–95 / 晋江 40–75），同步更新 `scripts/lint_prose.py` 阈值；`assemble_pack.py` 强化资源账具体数字投影提示，`craft/write-positive.md` 增补第 11 条数字具体化操作法（带正反例）。
+- **任务四·盲读裁判包就绪**：`scripts/eval_run.py` 客观表补全「对话占比」列并新增 `diversity` 子命令；产出 54 份 v0.6.2 A/B/C 盲包 + 6 份多样性分叉盲包（`eval_runs/round3_v062/`），更新 `eval/README.md`，主观分留空 `TBD` 待作者盲读。
+- **任务五·收尾与实测口径对齐**：版本号升 `v0.6.2`，全量 **25/25 回归测试通过**（379 文件、`SKILL.md` 26 行 / 1,843 字符）。
+
 ## [0.6.1] - 2027-01-02 — 文本质量专项升级（操作级改造、32 张六定位模式卡、25 段锚段库与平台节奏精调）
 - **任务一·A/B/C 54 稿基线盲包**：升级 `scripts/eval_run.py` 支持多场景文件 + `--repeats` + 四项客观指标列（纯字数/段均字数/Lint/指纹偏差），产出 54 份基线盲化执笔包。
 - **任务二·描述颗粒度操作化**：全面改写 `craft/write-positive.md`、`modes/write.md` 与 13 张 `cards/`，全部落地数字带、交锋轮次、四步拆解与可检验判据；`scripts/lint_prose.py` 新增 `--platform` 段均字数带与对话占比带软警告检测。

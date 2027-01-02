@@ -15,7 +15,7 @@
 4. **靠巧合或现场发明设定推动吗？** 关键破局是不是靠“刚好捡到/手滑/临时补丁”？
 5. **时间、空间、物理常识和关键账目对吗？** 站位、光源（死黑禁辨色）、伤势、穿戴、关键消耗品前后是否自洽？
 
-同时对照 [craft/mistake-log.md](../craft/mistake-log.md) 核查 M-01 至 M-10 是否复发。
+同时对照 [craft/mistake-log.md](../craft/mistake-log.md) 核查 M-01 至 M-10 是否复发；若场景卡填写了「分叉约束」与「避开走向」（见 [distill/ANTI_CLICHE.md](../distill/ANTI_CLICHE.md)），必须核对正文是否真实遵守了分叉约束、且未撞上被避开的默认骨架。
 
 ---
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import random
 import re
 import sys
 from collections import Counter
@@ -20,6 +21,7 @@ from pathlib import Path
 from collect_context import read_text_strict
 
 TOKEN_SPLIT_RE = re.compile(r"[A-Za-z0-9_]+|[\u4e00-\u9fff]+")
+CONFIDENCE_WEIGHTS = {"high": 1.5, "medium": 1.0, "low": 0.6}
 
 
 def _configure_utf8() -> None:
@@ -90,6 +92,73 @@ def load_items(source_path: Path, include_observe: bool = False) -> list[dict]:
     return items
 
 
+def weighted_sample_results(
+    scored_results: list[dict],
+    top_k: int = 3,
+    seed: int | None = None,
+) -> tuple[list[dict], int]:
+    """按 BM25得分 × 置信度权重 做不放回加权随机抽样，支持 --seed 可复现，打破永远只取第一名的同构。"""
+    hard_cap = max(1, min(int(top_k), 5))
+    eff_seed = seed if seed is not None else random.randint(1, 999999)
+    if not scored_results:
+        return [], eff_seed
+
+    pool: list[tuple[dict, float]] = []
+    for item in scored_results:
+        base_score = max(float(item.get("_score", 0.5)), 0.1)
+        conf_w = CONFIDENCE_WEIGHTS.get(str(item.get("confidence", "medium")), 1.0)
+        w = round(base_score * conf_w, 4)
+        pool.append((item, w))
+
+    rng = random.Random(eff_seed)
+    chosen: list[dict] = []
+    while pool and len(chosen) < hard_cap:
+        total_w = sum(w for _, w in pool)
+        pick = rng.uniform(0.0, total_w)
+        acc = 0.0
+        sel_idx = 0
+        for i, (_, w) in enumerate(pool):
+            acc += w
+            if acc >= pick:
+                sel_idx = i
+                break
+        it, w = pool.pop(sel_idx)
+        entry = dict(it)
+        entry["_sample_weight"] = w
+        chosen.append(entry)
+    return chosen, eff_seed
+
+
+def record_drawn_counts(patterns_dir: Path, chosen_ids: list[str]) -> list[str]:
+    """更新被抽中模式卡的 lifecycle.drawn_count，供长期未抽中卡片复测审查。"""
+    updated: list[str] = []
+    if not patterns_dir.exists() or not patterns_dir.is_dir():
+        return updated
+    for pid in chosen_ids:
+        fp = patterns_dir / f"{pid}.json"
+        if not fp.exists():
+            continue
+        card = json.loads(read_text_strict(fp))
+        lc = card.setdefault("lifecycle", {"used_count": 0, "review_cited_count": 0, "author_override_count": 0, "consecutive_pass_rounds": 0})
+        lc["drawn_count"] = int(lc.get("drawn_count", 0)) + 1
+        fp.write_text(json.dumps(card, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        updated.append(pid)
+    return updated
+
+
+def audit_unused_patterns(patterns_dir: Path) -> list[dict]:
+    """列出长期未被抽中（drawn_count == 0）的 active 模式卡，供复测审查是无用还是权重过低。"""
+    unused: list[dict] = []
+    for fp in sorted(patterns_dir.glob("*.json")):
+        card = json.loads(read_text_strict(fp))
+        if card.get("status", "active") != "active":
+            continue
+        dc = int(card.get("lifecycle", {}).get("drawn_count", 0))
+        if dc == 0:
+            unused.append({"id": card.get("id"), "title": card.get("title"), "positioning": card.get("positioning"), "drawn_count": dc})
+    return unused
+
+
 def bm25_search(
     items: list[dict],
     query: str,
@@ -100,6 +169,8 @@ def bm25_search(
     min_score: float = 0.35,
     k1: float = 1.5,
     b: float = 0.75,
+    weighted_sample: bool = False,
+    seed: int | None = None,
 ) -> list[dict]:
     filtered: list[dict] = []
     for it in items:
@@ -155,6 +226,11 @@ def bm25_search(
 
     scored.sort(key=lambda pair: (-pair[0], str(pair[1].get("id", ""))))
     hard_cap = max(1, min(int(top_k), 5))
+    if weighted_sample:
+        # 从前 max(8, hard_cap*3) 个合格候选中做置信度加权随机抽样
+        cand_pool = [entry for _, entry in scored[:max(8, hard_cap * 3)]]
+        sampled, _ = weighted_sample_results(cand_pool, top_k=hard_cap, seed=seed)
+        return sampled
     return [entry for _, entry in scored[:hard_cap]]
 
 
@@ -171,10 +247,20 @@ def main(argv: list[str] | None = None) -> int:
     p_s.add_argument("--emotion", help="按情绪效果关键词过滤")
     p_s.add_argument("--function", help="按锚段功能过滤（opening/game/payoff/breath/cliffhanger）")
     p_s.add_argument("--min-score", type=float, default=0.35, help="最低相关度得分阈值（默认 0.35）")
+    p_s.add_argument("--weighted-sample", action="store_true", help="按置信度加权随机抽样替代永远取前 K")
+    p_s.add_argument("--seed", type=int, help="加权随机抽样种子（可复现）")
+    p_s.add_argument("--record-drawn", action="store_true", help="将抽中次数写入模式卡 lifecycle.drawn_count")
     p_s.add_argument("--include-observe", action="store_true", help="是否包含已降级为 observe 的观察项")
+
+    p_aud = sub.add_parser("audit-unused", help="审查长期未被抽中（drawn_count==0）的 active 模式卡")
+    p_aud.add_argument("source", help="模式卡目录路径")
 
     args = parser.parse_args(argv)
     try:
+        if args.cmd == "audit-unused":
+            unused = audit_unused_patterns(Path(args.source))
+            print(json.dumps({"unused_count": len(unused), "unused": unused}, ensure_ascii=False, indent=2))
+            return 0
         items = load_items(Path(args.source), include_observe=args.include_observe)
         results = bm25_search(
             items,
@@ -184,8 +270,12 @@ def main(argv: list[str] | None = None) -> int:
             emotion=args.emotion,
             function=args.function,
             min_score=args.min_score,
+            weighted_sample=args.weighted_sample,
+            seed=args.seed,
         )
-        print(json.dumps({"query": args.query, "hit_count": len(results), "results": results}, ensure_ascii=False, indent=2))
+        if args.record_drawn and Path(args.source).is_dir():
+            record_drawn_counts(Path(args.source), [str(r.get("id")) for r in results if r.get("id")])
+        print(json.dumps({"query": args.query, "seed": args.seed, "hit_count": len(results), "results": results}, ensure_ascii=False, indent=2))
         return 0
     except Exception as exc:
         print(f"[IO_ERROR] {exc}", file=sys.stderr)

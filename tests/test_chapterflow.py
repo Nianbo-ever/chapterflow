@@ -741,6 +741,60 @@ class TestLintFingerprintAndMergeV04(unittest.TestCase):
         self.assertTrue((SKILL_ROOT / "licenses" / "MIT-cangjie-skill.txt").exists())
         self.assertTrue((SKILL_ROOT / "licenses" / "MIT-nuwa-skill.txt").exists())
 
+    def test_25_v062_branch_constraints_weighted_sampling_and_diversity(self) -> None:
+        sys.path.insert(0, str(SCRIPTS))
+        import assemble_pack as ap  # noqa: E402
+        import branch_constraint as bc  # noqa: E402
+        import eval_run as er  # noqa: E402
+        import lint_prose as lp  # noqa: E402
+        from collections import Counter
+
+        # 1. 分叉约束池四类齐全，每类 >=6 条，--seed 可复现，--exclude 生效
+        pool = bc.load_pool()
+        cats = Counter(c["category"] for c in pool["constraints"])
+        for cat in ("character", "strategy", "situation", "ending"):
+            self.assertGreaterEqual(cats.get(cat, 0), 6, f"约束类别 {cat} 不足 6 条")
+        d1 = bc.draw_constraints(count=1, seed=77)
+        d2 = bc.draw_constraints(count=1, seed=77)
+        self.assertEqual(d1["chosen"][0]["id"], d2["chosen"][0]["id"])
+        d3 = bc.draw_constraints(count=1, exclude_ids=[d1["chosen"][0]["id"]], seed=77)
+        self.assertNotEqual(d1["chosen"][0]["id"], d3["chosen"][0]["id"])
+
+        # 2. 同场景加权随机抽样组装 5 次 >=3 种不同组合，固定 seed 100% 复现
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            sc = root / "sc.md"
+            sc.write_text("# 场景卡\n定位：兑现\n内容：极寒停电夜对手施压，主角用前文筹码反杀打脸。", encoding="utf-8")
+            combos = [ap.assemble_write_pack(root, 1, sc, seed=s)["sources"]["patterns"] for s in (11, 22, 33, 44, 55)]
+            self.assertGreaterEqual(len(set(combos)), 3, f"5 次抽样组合多样性不足: {combos}")
+            self.assertEqual(
+                ap.assemble_write_pack(root, 1, sc, seed=101)["sources"]["patterns"],
+                ap.assemble_write_pack(root, 1, sc, seed=101)["sources"]["patterns"],
+            )
+
+            # 3. 放宽后的番茄段均带 35-55 + 具体资源数字零段均警告
+            sample = (
+                "敲门声响起时，陆远正把最后一盒午餐肉从炭炉上端下来。屋里炭还剩十一块，罐头二十三听，水四桶，够他一个人撑二十天。\n\n"
+                "“小陆，楼下超市刚被物业占了，我拿一条冻鱼换你半壶热水行不行？”门外喘得厉害，听得出是四楼老周。\n\n"
+                "陆远挂死防盗链把门拉开十厘米缝，目光扫过楼梯间：“鱼放门口，先说清楚楼下有几个人、带没带铁棍。”\n\n"
+                "“五个，手里都有消防斧，把一楼单元门锁死了。”老周把冻鱼塞进门缝，声音发颤，“孩子发烧三十九度，换半壶热水救命。”\n"
+            )
+            lt = lp.lint_text(sample, platform="tomato")
+            self.assertEqual(lt["status"], "PASS", f"番茄 35-55 带应 PASS: {lt['soft_warnings']}")
+            self.assertGreaterEqual(lt["metrics"]["avg_words_per_paragraph"], 35.0)
+            self.assertLessEqual(lt["metrics"]["avg_words_per_paragraph"], 55.0)
+
+            # 4. 多样性盲测包（3 约束 × 2 稿 = 6 包，盲化不泄露约束序号）
+            div_res = er.prepare_diversity_packs(
+                SKILL_ROOT,
+                SKILL_ROOT / "eval" / "scenarios" / "apocalypse.md",
+                root / "div_out",
+                constraint_ids=["BC-C01", "BC-S02", "BC-E01"],
+                repeats=2,
+            )
+            self.assertEqual(div_res["total_diversity_packs"], 6)
+            self.assertTrue((SKILL_ROOT / "distill" / "ANTI_CLICHE.md").exists())
+
     def test_13_readme_metrics_match_reality(self) -> None:
         readme = (SKILL_ROOT / "README.md").read_text(encoding="utf-8")
         skill_md = (SKILL_ROOT / "SKILL.md").read_text(encoding="utf-8")

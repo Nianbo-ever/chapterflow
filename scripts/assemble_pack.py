@@ -28,7 +28,7 @@ from pathlib import Path
 
 from collect_context import collect_context, is_within_root, read_text_strict
 from merge_memory import load_story_state
-from pattern_index import bm25_search, load_items, tokenize
+from pattern_index import bm25_search, load_items, record_drawn_counts, tokenize
 
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 FORBIDDEN_NAMES = ("review.md", "mistake-log.md")
@@ -133,9 +133,9 @@ def _render_state_projection(root: Path) -> tuple[str, str]:
                 unknowns = "、".join(b.get("unknowns", [])) or "无"
                 lines.append(f"- {name}｜已知:{knows}｜未知:{unknowns}")
         if st["resources"]:
-            lines.append("【关键资源】")
+            lines.append("【关键资源具体数字账（执笔提及筹码时必须写具体数字，严禁写“囤了不少”）】")
             for rname, r in st["resources"].items():
-                lines.append(f"- {rname}({r.get('holder','')}): {r.get('status','')}")
+                lines.append(f"- {rname}（持有人:{r.get('holder','')}）：{r.get('status','')}｜变更:{r.get('last_change','')}")
         open_f = {k: v for k, v in st["open_commitments"].items() if not any(d in str(v.get("status", "")) for d in ("已兑现", "已回收", "已关闭"))}
         if open_f:
             lines.append("【待兑现承诺/伏笔】")
@@ -190,6 +190,8 @@ def assemble_write_pack(
     include_ledger: bool = True,
     include_tail: bool = True,
     include_positive: bool = True,
+    seed: int | None = None,
+    record_drawn: bool = False,
 ) -> dict:
     root = project_dir.resolve(strict=True)
     for p in (scene_card_path, genre_pack_path, platform_pack_path):
@@ -218,25 +220,33 @@ def assemble_write_pack(
     if include_ledger:
         ledger_text, ledger_source = _render_state_projection(root)
 
-    # 3. 模式卡 BM25 检索（2–3 张）
+    # 3. 模式卡稀疏检索 + 置信度加权随机抽样（2–3 张，支持 --seed 可复现；若项目无本地库则回退仓库内置 32 张 active 库）
     patterns_text = ""
     patterns_source = "none"
-    pat_dir = root / "distill" / "patterns"
-    if include_patterns and pat_dir.exists() and is_within_root(root, pat_dir):
+    proj_pat_dir = root / "distill" / "patterns"
+    builtin_pat_dir = SKILL_ROOT / "distill" / "patterns"
+    pat_dir = proj_pat_dir if (proj_pat_dir.exists() and is_within_root(root, proj_pat_dir) and any(proj_pat_dir.glob("*.json"))) else (builtin_pat_dir if builtin_pat_dir.exists() else None)
+    if include_patterns and pat_dir is not None:
         items = load_items(pat_dir, include_observe=False)
-        hits = bm25_search(items, query=query_seed, top_k=3, positioning=positioning, min_score=0.2)
-        if not hits:
-            hits = bm25_search(items, query=query_seed, top_k=2, min_score=0.2)
+        hits = bm25_search(items, query=query_seed, top_k=3, positioning=positioning, min_score=0.15, weighted_sample=True, seed=seed)
+        if len(hits) < 2:
+            hits = bm25_search(items, query=query_seed, top_k=3, min_score=0.15, weighted_sample=True, seed=seed)
         if hits:
+            if record_drawn and pat_dir == proj_pat_dir:
+                record_drawn_counts(pat_dir, [str(h.get("id")) for h in hits if h.get("id")])
             p_lines = []
+            src_tags = []
             for h in hits:
                 steps = " → ".join(h.get("action_sequence", []))
+                w_val = h.get("_sample_weight", h.get("_score", 0))
                 p_lines.append(
-                    f"- [{h.get('id')}] {h.get('title')}（定位:{h.get('positioning')}｜置信度:{h.get('confidence')}）\n"
+                    f"- [{h.get('id')}] {h.get('title')}（定位:{h.get('positioning')}｜置信度:{h.get('confidence')}｜抽样权重:{w_val}）\n"
                     f"  触发：{h.get('trigger_condition')}\n  动作：{steps}\n  效果：{h.get('emotion_effect')}"
                 )
+                src_tags.append(f"{h.get('id')}(w={w_val})")
             patterns_text = "\n".join(p_lines)
-            patterns_source = ", ".join(str(h.get("id")) for h in hits)
+            seed_tag = f" [seed={seed}]" if seed is not None else " [random]"
+            patterns_source = ", ".join(src_tags) + seed_tag
 
     # 4. 锚段库 MMR 选 1–2 段（优先作者自有稿件 -> 回退仓库内置 25 段原创锚段库；联动八维色调与定位）
     anchors_text = ""
@@ -363,6 +373,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--anchor-budget", type=int, default=600, help="锚段预算（默认 600）")
     parser.add_argument("--pack-budget", type=int, default=1000, help="题材/平台卡预算（默认 1000）")
     parser.add_argument("--ledger-budget", type=int, default=800, help="台账投影预算（默认 800）")
+    parser.add_argument("--seed", type=int, help="模式卡加权随机抽样种子（传入可完全复现）")
+    parser.add_argument("--record-drawn", action="store_true", help="记录项目模式卡抽中次数至 lifecycle.drawn_count")
     parser.add_argument("--out", help="输出执笔包 Markdown 路径（必须位于 drafts/ 或临时目录，严禁写 chapters/）")
     parser.add_argument("--json", action="store_true", help="输出 JSON 元信息")
     args = parser.parse_args(argv)
@@ -380,6 +392,8 @@ def main(argv: list[str] | None = None) -> int:
             anchor_budget=args.anchor_budget,
             pack_budget=args.pack_budget,
             ledger_budget=args.ledger_budget,
+            seed=args.seed,
+            record_drawn=args.record_drawn,
         )
         if args.out:
             out_p = Path(args.out)

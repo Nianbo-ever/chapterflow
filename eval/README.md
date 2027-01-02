@@ -38,3 +38,4 @@ python scripts/eval_run.py score drafts/eval_run_01/drafts --baseline-fp <PROJEC
 | v0.5.0 | 待作者盲测 | 3 题材×3 卡 | A vs B vs C | — | — | — | — | — | 三组分离归因机制就绪 |
 | v0.6.0 | 2027-01-02（基线 54 盲包就绪） | 60 书留出(857章) + 54 盲包 | A vs B vs C | **71.72% / 50.79%**（11 active 卡通过） | TBD | TBD | TBD | TBD | 基线 54 盲包存 `eval_runs/baseline_v060/`，待作者盲读 |
 | v0.6.1 | 2027-01-02（质量升级 54 盲包就绪） | 60 书留出(959章) + 54 盲包 | A vs B vs C | **92.19% / 65.71%**（32 active 卡全覆盖六定位） | TBD | TBD | TBD | TBD | 复测 54 盲包存 `eval_runs/round2_v061/`，主观分待作者盲读对照 |
+| v0.6.2 | 2027-01-02（防同构+防电报体 54+6 盲包就绪） | 60 书留出(959章) + 54 盲包 + 6 多样性盲包 | A vs B vs C + 3 约束分叉 | **92.19% / 65.71%**（5次加权抽样 5 种组合） | TBD | TBD | TBD | TBD | 54 盲包与 6 多样性盲包存 `eval_runs/round3_v062/`，主观分待作者盲读 |

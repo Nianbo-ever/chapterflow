@@ -37,7 +37,10 @@
    - **对手最优解**：反派按自身利益最合理的出招是什么？
    - **破局筹码与代价**：主角凭什么已有筹码撬动局面？付出什么代价？
    - **本章兑现点与章末钩子**：情绪如何翻转？结尾局势发生什么不可逆变化？
-3. **停点**：等作者拍板后，展开为 1 页 [templates/scene-card.md](../templates/scene-card.md)（含开场钩子、3–5 个情节点、场景序列进出状态、兑现点、章末钩子与硬约束），再转入 [modes/write.md](write.md)。*(仅当作者明确要求“直通出章”且无设定冲突时，可直接选用推荐方案进执笔。)*
+3. **停点与多样性防同构**：
+   - 等作者拍板后，展开为 1 页 [templates/scene-card.md](../templates/scene-card.md)；
+   - **必抽分叉约束**：运行 `python scripts/branch_constraint.py --seed <N>` 从 `templates/branch-constraints.json`（四类 × 6 条 = 24 条）抽取 1 条写入场景卡并记录约束 ID；**同一场景连写多稿时必须使用 `--exclude <已用ID>` 更换约束，严禁同约束重复生成**；
+   - **必写避开走向**：按 [distill/ANTI_CLICHE.md](../distill/ANTI_CLICHE.md) 列出本场景最容易写出的 3 条模型先验套路骨架，填入场景卡「避开走向」字段，再转入 [modes/write.md](write.md)。*(仅当作者明确要求“直通出章”且无设定冲突时，可直接选用推荐方案进执笔。)*
 
 ### 5. 旧稿逆向导入
 若作者已有存稿章节，按 [cards/import-manuscript.md](../cards/import-manuscript.md) 逆向梳理设定、人物语言指纹与 `ledger/` 初始三表，**严禁覆盖原稿**，所有反推内容标注 `[反推-待作者确认]`。

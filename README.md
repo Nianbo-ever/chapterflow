@@ -1,4 +1,4 @@
-# ChapterFlow v0.6.0
+# ChapterFlow v0.6.2
 
 > **单点核心卖点：带先验增量筛与留出验证的中文商业网文蒸馏管线**——不靠空泛“写得更有张力”的常识提示词，而是从真实爆款对标书与作者自有样本中，通过「先验清单 → 五路并行抽取 → 三重验证成卡 → 跨书合并/冲突保留 → 留出验证自动淘汰 → 稀疏 BM25 + MMR 自动组装」闭环，把可验证的商业机制直接送进每一章的执笔决策点（零原文入库、零角色专名、零外部依赖）。
 
@@ -35,10 +35,10 @@ python scripts/chapterflow.py eval prepare <PROJECT_DIR> --scenario-file eval/sc
 
 ---
 
-## 实测结构指标（v0.6.1，脚本自动核验，与 Git 追踪完全一致）
-- **可加载 Skill 文件数**：**376 个**（含已纳入 Git 的 60 本书纯抽象蒸馏档案与 `.gitignore`，不含 `.git` 与 `__pycache__`）
+## 实测结构指标（v0.6.2，脚本自动核验，与 Git 追踪完全一致）
+- **可加载 Skill 文件数**：**379 个**（含已纳入 Git 的 60 本书纯抽象蒸馏档案与 `.gitignore`，不含 `.git` 与 `__pycache__`）
 - **入口 [SKILL.md](SKILL.md)**：**26 行 / 1,843 字符**
-- **自带回归测试**：`python tests/test_chapterflow.py`（**24/24 通过**）
+- **自带回归测试**：`python tests/test_chapterflow.py`（**25/25 通过**）
 
 目录结构：`modes/`（4 模式）· `market/`（扫榜规程 + 7 题材实测趋势卡）· `cards/`（13 张 ≥1000 字能力卡）· `packs/`（12 份题材卡 + 3 份平台包，全 ≥900 字）· `templates/`（8 模板）· `ledger/`（4 张投影台账）· `distill/`（先验增量筛 + 五路抽取规程 + 60 书抽象档案 + 11 active 模式卡）· `craft/`（4 份心法/正向清单/审稿错题本）· `eval/`（A/B/C 三组盲测与 9 卡场景集）· `docs/`（`agents/` 三角色规程 + [REFERENCES.md](docs/REFERENCES.md) 12 来源溯源）· `licenses/`（MIT 参考许可原文）· `scripts/`（14 脚本，含统一 CLI `chapterflow.py`）· `tests/`（24 项自动化测试）。
 
