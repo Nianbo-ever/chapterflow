@@ -1,25 +1,24 @@
 # Changelog
 
+## [0.5.0] - 2027-01-02 — 完整蒸馏管线、结构化单一事实源、自动组装包、硬门控与 A/B/C 盲测
+
+### 十三项核心升级
+- **任务一·数据链路与分布指纹修复**：统一 `templates/memory-delta.md` 与 `scripts/merge_memory.py` 表格解析与主键幂等更新（重复合并无重复行）；`ledger/` 模板示例行移入 HTML 注释杜绝假遗忘提醒；`scripts/style_fingerprint.py` 移除高频词，改用 P10–P90 分布区间与句法节奏指标（落出区间外才提醒）；`SKILL.md` 恢复负面触发词。
+- **任务二·市场层 `market/`**：新增榜单快照、题材趋势卡、选题决策表三件套，接入 `modes/conceive.md`「开书前扫榜」路径。
+- **任务三·冷启动与作者画像**：新增跨项目 `templates/author-profile.md`；`modes/conceive.md` 新增三层递进冷启动问答，自动继承已存偏好并直接落盘 `book-card.md` 与 `character-card.md`。
+- **任务四·去 AI 味结构招式扩充**：`scripts/lint_prose.py` 新增 `SYNONYM_TRIAD`（同义三层复述）、`OFFICIALESE_DIALECTIC`（公文辩证腔）、`EMOTION_TELLING`（情绪总结贴标签）三类软警告，保持与硬失败及删除比例保护分级。
+- **任务五·结构化状态与单一事实源**：新增 `state/story_state.json`（四层：世界事实、人物状态、人物信念 `knows/unknowns/misbeliefs`、开放承诺 + 资源）与 `templates/story-state-schema.md`、`ledger/beliefs.md`；经 `--confirm` 入账并确定性投影生成 `ledger/*.md`，新增 `query-belief` 查询接口。
+- **任务六·完整蒸馏管线（6.1–6.6）**：新增 `distill/EXTRACT_PROTOCOL.md`、`scripts/distill_extract.py`、`scripts/distill_aggregate.py`（含成卡硬门槛：≥3 章或 ≥2 本书、禁纯形容词卡）、零依赖 BM25 `scripts/pattern_index.py`、留出验证 `scripts/distill_validate.py`（命中率 vs 随机基线，不达标自动降级为 `observe`）。
+- **任务七·组装层 `scripts/assemble_pack.py`**：自动组装 ≤6000 字正向执笔包（上章结尾 800–1200 + 台账投影 + BM25 模式卡 + MMR 锚段 + 题材卡 + 场景卡 + 正向清单），超限按优先级裁剪并在包头标注来源与裁剪详情，硬隔离 `review.md`/`mistake-log.md`；完成四个决策点接线。
+- **任务八·改稿回流闭环**：新增 `scripts/feedback_loop.py`，累计改稿 ≥3 章或单章改动率 ≥15% 自动生成回流草案，仅经 `--confirm` 增量修订 `distill/author/style-card.md` 并递增版本号保留历史记录。
+- **任务九·三处硬门控**：新增 `scripts/gate_check.py` 与 `.chapterflow/state.json`，强制拦截未确认场景卡进执笔、未 PASS 生成 delta、未确认 delta 合并三处跳步（`exit 4`）。
+- **任务十·能力卡升级**：升级 `cards/concept-budget.md` 与 `cards/reader-test.md`（独立冷读代理三维度带定位操作规程），保持统一四段式。
+- **任务十一·平台包扩充**：新增 `packs/platform-tomato.md`（1033 字）、`packs/platform-qidian.md`（1099 字）、`packs/platform-jjwxc.md`（1102 字），统一五段结构各含 2 个原创微例句。
+- **任务十二·评测一键化**：新增 `scripts/eval_run.py`，一键组装 A（裸场景卡）/ B（+模式卡）/ C（完整包）三组盲化执笔包与客观指标表（主观分强制留空 `TBD`），升级 `eval/README.md` 纳入三组归因与留出验证栏。
+- **任务十三·溯源与实测口径对齐**：新增 `docs/REFERENCES.md` 登记全部 8 个开源参考来源与独立实现差异；全量测试升级至 **19/19 通过**，文档口径与磁盘实测（69 文件、`SKILL.md` 26 行 / 1,901 字符）自动校验一致。
+
 ## [0.4.0] - 2027-01-02 — 商业闭环、正向执笔包、样本蒸馏与全量脚本修复
-
-### 核心架构升级
-- **商业指标责任制（`SKILL.md` / `modes/*.md`）**：明确每个模式负责的商业指标（点开率 × 完读率 × 追读率）；确立「少限制、多描述」原则，仅保留三类硬限制（安全底线 / 事实账 / 防未来泄漏），移除配额式约束，并补充外部 Skill（`humanizer-zh` / `chinese-novelist` / `novel-control-station`）未安装时的本地兜底机制。
-- **执笔正向包与错题本正向蒸馏（`modes/write.md` / `craft/write-positive.md`）**：执笔上下文升级为正向包（`book-card` 精简版 + 上章结尾 800–1200 字原文 + 出场人物语言指纹 + 1 段作者自有文风锚例 + 扩充版单页场景卡 + `craft/write-positive.md`）；隔离铁律不变，错题本本体 `craft/mistake-log.md` 仍仅限审稿读取，并为 M-01..M-10 与 `craft/prose-taste.md` 补全正向画面与正反例对照。
-- **规划与场景卡扩充（`modes/conceive.md` / `templates/`）**：扩充 `scene-card.md`（前三段开场钩子、3–5 情节点、场景进出状态、兑现点、章末钩子、视角与目标字数）；新增卷纲/批量章纲与黄金三章模板 `volume-outline.md`、书名与简介打磨、人物卡与语言指纹模板 `character-card.md`。
-- **能力卡层（`cards/`，9 张）**：按需加载开篇钩子、爽点兑现、对话声音、转场、章末钩子、概念预算、读者冷读测试、跨章一致性审计及旧稿逆向导入（零覆盖原稿、反推标 `[反推-待作者确认]`），统一四段结构。
-- **重做样本蒸馏层（`distill/` / `scripts/style_fingerprint.py` / `templates/style-card.md`）**：基于作者自有 3–5 章样本提取统计指纹、定性风格卡与锚段库，支持写时注入、审时偏差校验与作者改稿 diff 回流；严禁带入第三方原文与专名。
-- **深度统一 6 份题材卡（`packs/`）**：统一五段结构（读者承诺 / 开篇范式 / 兑现类型 / 对话声音 / 专属雷区），每份实测 910–999 字且含 2 个原创微例句。
-- **状态台账与记忆一键合并（`ledger/` / `scripts/merge_memory.py`）**：新增伏笔、人物、资源三表；提供非阻断遗忘提醒 `check-stale` 与作者显式 `--confirm` 后的一键安全合并 `apply`。
-- **审稿证据门禁与精修保护（`modes/review.md` / `modes/polish.md` / `scripts/lint_prose.py`）**：审稿 `PASS` 须同时无硬伤且引原句证明情绪翻转或信息释放；`REVISE` 只重写最弱一场、最多两轮；精修接入硬/软两级 `lint_prose.py` 及删除比例/整段删除保护。
-- **盲读与 A/B 评测体系（`eval/`）**：新增 3 题材 × 3 张固定场景卡、盲读打分表与带/不带蒸馏包 A/B 对照流程。
-
-### 脚本 Bug 修复与测试实测
-- **`scripts/collect_context.py`**：修复 `--max-chars` 分隔符未预留导致的超限 bug；修复 `files_included` 包含未拼入段的问题；预算改为优先保最近章原文结尾（`--tail-chars`）不被设定挤占；章号正则支持万位、全角数字与回/节；修复多数字文件名（含日期/年份/版本号）误判；支持项目内绝对路径与中间目录符号链接逐级拦截；新增合法回顾豁免与 `redacted_details` 复核输出。
-- **`scripts/count_words.py`**：改为语义段统计；补全 `~~~` 围栏、行内代码、Markdown 链接/裸 URL 与 Setext 标题剥离；修复 Windows CRLF 下行尾正则匹配问题；修正 CJK 扩展区与全角字母数字计数；严格校验 YAML frontmatter 防止误吞正文。
-- **全量回归测试（`tests/test_chapterflow.py`）**：13/13 自动化测试通过，含文档口径与磁盘实测自动一致性校验（49 文件、`SKILL.md` 27 行 / 1,778 字符）。
+- 确立点开率 × 完读率 × 追读率商业责任制，升级正向执笔包、9 张能力卡、6 份五段深度题材卡、台账与 5 个核心脚本全量修复（13/13 测试通过）。
 
 ## [0.3.1] - 2027-01-02 — 证据闭环、未来泄漏修复与三问精简版
 - 行级未来泄漏全覆盖、边界写死、轻量追读判据与三问精简去重。
-
-## [0.3.0] - 2027-01-02 — 极简高上限重构版
-- 从 `v0.2.x` 减负至 24 个核心文件，确立“极简场景卡 → 隔离执笔 → 独立新鲜眼审稿”流程。

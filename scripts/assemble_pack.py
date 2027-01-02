@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""ChapterFlow v0.5.0 — 执笔正向包自动组装总开关（零外部依赖）。
+
+自动组装：
+  1. 上章结尾原文（800–1200 字，复用 collect_context 防未来泄漏）
+  2. 单页场景卡 + book-card 精简版 + 正向执笔清单（craft/write-positive.md）
+  3. 状态台账投影（state/story_state.json -> 精简人物状态/信念/资源/开放承诺）
+  4. 模式卡 BM25 检索（2–3 张，自动排除 observe 降级卡）
+  5. 锚段库 MMR（相关性-冗余权衡）选 1–2 段
+  6. 可选题材风味卡 / 平台包
+
+默认硬预算（可配置）：
+  总量 <= 6000 字符；上章结尾 800–1200、模式卡 <= 800、锚段 <= 600、题材卡 <= 1000、台账投影 <= 800。
+  超限按优先级裁剪，并在包头显式标注每部分来源与裁剪详情。
+  硬隔离：严禁加载 modes/review.md 与 craft/mistake-log.md。
+
+Exit codes:
+  0 OK | 2 BAD_ARGS | 3 IO_ERROR | 4 SECURITY_VIOLATION
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+from collect_context import collect_context, is_within_root, read_text_strict
+from merge_memory import load_story_state
+from pattern_index import bm25_search, load_items, tokenize
+
+SKILL_ROOT = Path(__file__).resolve().parents[1]
+FORBIDDEN_NAMES = ("review.md", "mistake-log.md")
+
+
+def _configure_utf8() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
+def _jaccard_sim(a_tokens: set[str], b_tokens: set[str]) -> float:
+    if not a_tokens or not b_tokens:
+        return 0.0
+    inter = len(a_tokens & b_tokens)
+    union = len(a_tokens | b_tokens)
+    return inter / union if union else 0.0
+
+
+def mmr_select_anchors(anchors: list[dict], query: str, k: int = 2, lam: float = 0.7) -> list[dict]:
+    """最大边际相关性（MMR）选择 1–2 段锚段：兼顾与当前场景的相关性，同时降低两段之间的冗余。"""
+    if not anchors:
+        return []
+    q_toks = set(tokenize(query))
+    candidates = []
+    for a in anchors:
+        txt = str(a.get("text", "")).strip()
+        if not txt:
+            continue
+        toks = set(tokenize(f"{a.get('function', '')} {a.get('tags', '')} {txt}"))
+        rel = _jaccard_sim(q_toks, toks) if q_toks else 0.5
+        candidates.append((a, toks, rel))
+
+    selected: list[tuple[dict, set[str], float]] = []
+    pool = list(candidates)
+    while pool and len(selected) < k:
+        best_idx = 0
+        best_score = -1e9
+        for idx, (a, toks, rel) in enumerate(pool):
+            max_red = max((_jaccard_sim(toks, stoks) for _, stoks, _ in selected), default=0.0)
+            mmr = lam * rel - (1.0 - lam) * max_red
+            if mmr > best_score:
+                best_score = mmr
+                best_idx = idx
+        selected.append(pool.pop(best_idx))
+    return [a for a, _, _ in selected]
+
+
+def _render_state_projection(root: Path) -> tuple[str, str]:
+    state_path = root / "state" / "story_state.json"
+    if state_path.exists() and is_within_root(root, state_path):
+        st = load_story_state(root)
+        lines: list[str] = []
+        if st["characters"]:
+            lines.append("【人物状态】")
+            for name, c in st["characters"].items():
+                lines.append(f"- {name}｜位置:{c.get('location','')}｜状态:{c.get('condition','')}｜关系:{c.get('relations','')}")
+        if st["character_beliefs"]:
+            lines.append("【人物信念（信息边界）】")
+            for name, b in st["character_beliefs"].items():
+                knows = "、".join(b.get("knows", [])) or "无"
+                unknowns = "、".join(b.get("unknowns", [])) or "无"
+                lines.append(f"- {name}｜已知:{knows}｜未知:{unknowns}")
+        if st["resources"]:
+            lines.append("【关键资源】")
+            for rname, r in st["resources"].items():
+                lines.append(f"- {rname}({r.get('holder','')}): {r.get('status','')}")
+        open_f = {k: v for k, v in st["open_commitments"].items() if not any(d in str(v.get("status", "")) for d in ("已兑现", "已回收", "已关闭"))}
+        if open_f:
+            lines.append("【待兑现承诺/伏笔】")
+            for fid, f in open_f.items():
+                lines.append(f"- {fid}(窗口第{f.get('due_chapter','?')}章): {f.get('content','')}")
+        return "\n".join(lines), "state/story_state.json"
+
+    # 回退：读取已有 ledger/*.md（忽略注释）
+    chunks: list[str] = []
+    sources: list[str] = []
+    for name in ("characters.md", "beliefs.md", "resources.md", "foreshadowing.md"):
+        p = root / "ledger" / name
+        if p.exists() and is_within_root(root, p):
+            txt = re.sub(r"<!--.*?-->", "", read_text_strict(p), flags=re.DOTALL).strip()
+            if txt:
+                chunks.append(txt)
+                sources.append(f"ledger/{name}")
+    return "\n\n".join(chunks), ", ".join(sources) if sources else "none"
+
+
+def _extract_scene_positioning(scene_text: str) -> str | None:
+    for pos in ("入局", "推进", "兑现", "喘息", "反转", "高潮"):
+        if pos in scene_text[:240]:
+            return pos
+    return None
+
+
+def _clip(text: str, limit: int, from_tail: bool = False) -> tuple[str, bool, int]:
+    orig_len = len(text)
+    if orig_len <= limit:
+        return text, False, orig_len
+    if limit <= 0:
+        return "", True, orig_len
+    clipped = text[-limit:] if from_tail else text[:limit]
+    return clipped, True, orig_len
+
+
+def assemble_write_pack(
+    project_dir: Path,
+    chapter: int,
+    scene_card_path: Path,
+    genre_pack_path: Path | None = None,
+    platform_pack_path: Path | None = None,
+    max_total_chars: int = 6000,
+    tail_budget: int = 1200,
+    pattern_budget: int = 800,
+    anchor_budget: int = 600,
+    pack_budget: int = 1000,
+    ledger_budget: int = 800,
+    include_patterns: bool = True,
+    include_anchors: bool = True,
+    include_ledger: bool = True,
+    include_tail: bool = True,
+    include_positive: bool = True,
+) -> dict:
+    root = project_dir.resolve(strict=True)
+    for p in (scene_card_path, genre_pack_path, platform_pack_path):
+        if p is not None and p.name.lower() in FORBIDDEN_NAMES:
+            raise PermissionError(f"隔离违规：执笔包严禁纳入 {p.name}")
+
+    scene_text = read_text_strict(scene_card_path).strip()
+    query_seed = scene_text[:500]
+    positioning = _extract_scene_positioning(scene_text)
+
+    # 1. 上章结尾原文（复用 collect_context 防未来泄漏）
+    tail_text = ""
+    tail_source = "none"
+    if include_tail and chapter > 1:
+        ctx = collect_context(root, chapter=chapter, recent_chapters=1, max_chars=max(tail_budget + 200, 1400), tail_chars=tail_budget)
+        # 仅抽取出 prior_ch_ 段，确保不混入重复设定
+        m = re.search(r"(### \[prior_ch_\d+\][^\n]+\n.*)", ctx["context"], re.DOTALL)
+        if m:
+            block = m.group(1).strip()
+            first_nl = block.find("\n")
+            tail_source = block[:first_nl].strip() if first_nl != -1 else "prior_chapter"
+            tail_text = block[first_nl + 1:].strip() if first_nl != -1 else block
+
+    # 2. 台账投影
+    ledger_text, ledger_source = ("", "none")
+    if include_ledger:
+        ledger_text, ledger_source = _render_state_projection(root)
+
+    # 3. 模式卡 BM25 检索（2–3 张）
+    patterns_text = ""
+    patterns_source = "none"
+    pat_dir = root / "distill" / "patterns"
+    if include_patterns and pat_dir.exists() and is_within_root(root, pat_dir):
+        items = load_items(pat_dir, include_observe=False)
+        hits = bm25_search(items, query=query_seed, top_k=3, positioning=positioning, min_score=0.2)
+        if not hits:
+            hits = bm25_search(items, query=query_seed, top_k=2, min_score=0.2)
+        if hits:
+            p_lines = []
+            for h in hits:
+                steps = " → ".join(h.get("action_sequence", []))
+                p_lines.append(
+                    f"- [{h.get('id')}] {h.get('title')}（定位:{h.get('positioning')}｜置信度:{h.get('confidence')}）\n"
+                    f"  触发：{h.get('trigger_condition')}\n  动作：{steps}\n  效果：{h.get('emotion_effect')}"
+                )
+            patterns_text = "\n".join(p_lines)
+            patterns_source = ", ".join(str(h.get("id")) for h in hits)
+
+    # 4. 锚段库 MMR 选 1–2 段
+    anchors_text = ""
+    anchors_source = "none"
+    anc_file = root / "distill" / "author" / "anchors.json"
+    if include_anchors and anc_file.exists() and is_within_root(root, anc_file):
+        raw_anc = json.loads(read_text_strict(anc_file))
+        anc_list = raw_anc if isinstance(raw_anc, list) else raw_anc.get("anchors", [])
+        chosen = mmr_select_anchors(anc_list, query=query_seed, k=2)
+        if chosen:
+            anchors_text = "\n\n".join(f"[{a.get('function', 'anchor')}] {a.get('text', '').strip()}" for a in chosen)
+            anchors_source = ", ".join(str(a.get("id", a.get("function", "anchor"))) for a in chosen)
+
+    # 5. 题材卡 / 平台包
+    pack_chunks: list[str] = []
+    pack_sources: list[str] = []
+    for p in (genre_pack_path, platform_pack_path):
+        if p is not None and p.exists():
+            pack_chunks.append(read_text_strict(p).strip())
+            pack_sources.append(p.name)
+    pack_text = "\n\n".join(pack_chunks)
+    pack_source = ", ".join(pack_sources) if pack_sources else "none"
+
+    # 6. 书卡精简版 + 正向执笔清单
+    book_card_path = root / "book-card.md"
+    book_card_text = read_text_strict(book_card_path).strip() if (book_card_path.exists() and is_within_root(root, book_card_path)) else ""
+    pos_path = SKILL_ROOT / "craft" / "write-positive.md"
+    positive_text = read_text_strict(pos_path).strip() if (include_positive and pos_path.exists()) else ""
+
+    # 先按单项预算裁剪
+    trim_log: list[str] = []
+    parts: list[dict] = [
+        {"key": "scene_card", "title": "本章单页场景卡", "source": scene_card_path.name, "text": scene_text, "cap": 1500, "tail": False, "priority": 1},
+        {"key": "prev_tail", "title": "上一章结尾原文（声音连续性锚点）", "source": tail_source, "text": tail_text, "cap": tail_budget, "tail": True, "priority": 0},
+        {"key": "ledger", "title": "状态台账投影（事实与信息边界）", "source": ledger_source, "text": ledger_text, "cap": ledger_budget, "tail": False, "priority": 2},
+        {"key": "positive", "title": "正向执笔清单", "source": "craft/write-positive.md" if positive_text else "none", "text": positive_text, "cap": 700, "tail": False, "priority": 3},
+        {"key": "book_card", "title": "书卡核心锚点", "source": "book-card.md" if book_card_text else "none", "text": book_card_text, "cap": 500, "tail": False, "priority": 4},
+        {"key": "patterns", "title": "检索命中的结构模式卡", "source": patterns_source, "text": patterns_text, "cap": pattern_budget, "tail": False, "priority": 5},
+        {"key": "anchors", "title": "作者自有文风锚段（MMR）", "source": anchors_source, "text": anchors_text, "cap": anchor_budget, "tail": False, "priority": 6},
+        {"key": "genre_pack", "title": "题材/平台风味卡", "source": pack_source, "text": pack_text, "cap": pack_budget, "tail": False, "priority": 7},
+    ]
+
+    for item in parts:
+        if not item["text"]:
+            continue
+        clipped, was_cut, orig_len = _clip(item["text"], item["cap"], from_tail=item["tail"])
+        item["text"] = clipped
+        if was_cut:
+            trim_log.append(f"{item['key']}({item['source']}): {orig_len}→{len(clipped)}字（单项预算上限 {item['cap']}）")
+
+    # 总量预算裁剪（预留包头 450 字）
+    header_reserve = 450
+    body_budget = max(500, max_total_chars - header_reserve)
+    active_parts = [p for p in parts if p["text"]]
+
+    def _body_len() -> int:
+        return sum(len(f"## {p['title']}\n{p['text']}\n\n") for p in active_parts)
+
+    # 按低优先级倒序裁剪直到总正文 <= body_budget
+    for p in sorted(active_parts, key=lambda x: -x["priority"]):
+        cur = _body_len()
+        if cur <= body_budget:
+            break
+        excess = cur - body_budget
+        orig = len(p["text"])
+        new_cap = max(0, orig - excess)
+        p["text"] = p["text"][-new_cap:] if (p["tail"] and new_cap > 0) else p["text"][:new_cap]
+        trim_log.append(f"{p['key']}: 总量超限裁剪 {orig}→{len(p['text'])}字")
+
+    active_parts = [p for p in active_parts if p["text"]]
+
+    # 构造带透明来源与裁剪标注的包头
+    source_summary = " | ".join(f"{p['key']}={p['source']}({len(p['text'])}字)" for p in active_parts)
+    trim_summary = "；".join(trim_log) if trim_log else "无裁剪"
+    body_str = "\n\n".join(f"## {p['title']}\n{p['text']}" for p in active_parts)
+
+    header = (
+        f"# ChapterFlow 正向执笔包（第 {chapter} 章）\n"
+        f"- **隔离状态**：已排除 `modes/review.md` 与 `craft/mistake-log.md`\n"
+        f"- **来源明细**：{source_summary}\n"
+        f"- **裁剪记录**：{trim_summary}\n"
+        f"---\n\n"
+    )
+    full_pack = header + body_str
+    if len(full_pack) > max_total_chars:
+        full_pack = full_pack[:max_total_chars]
+
+    return {
+        "chapter": chapter,
+        "char_count": len(full_pack),
+        "max_total_chars": max_total_chars,
+        "isolated": True,
+        "sources": {p["key"]: p["source"] for p in active_parts},
+        "trim_log": trim_log,
+        "pack_text": full_pack,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    _configure_utf8()
+    parser = argparse.ArgumentParser(description="ChapterFlow v0.5.0 执笔正向包自动组装脚本")
+    parser.add_argument("project_dir", help="作品根目录")
+    parser.add_argument("--chapter", type=int, required=True, help="目标章号")
+    parser.add_argument("--scene-card", required=True, help="单页场景卡路径")
+    parser.add_argument("--pack", help="可选题材风味卡路径")
+    parser.add_argument("--platform-pack", help="可选平台包路径")
+    parser.add_argument("--max-chars", type=int, default=6000, help="总字符硬上限（默认 6000）")
+    parser.add_argument("--tail-budget", type=int, default=1200, help="上章结尾原文预算（默认 1200）")
+    parser.add_argument("--pattern-budget", type=int, default=800, help="模式卡预算（默认 800）")
+    parser.add_argument("--anchor-budget", type=int, default=600, help="锚段预算（默认 600）")
+    parser.add_argument("--pack-budget", type=int, default=1000, help="题材/平台卡预算（默认 1000）")
+    parser.add_argument("--ledger-budget", type=int, default=800, help="台账投影预算（默认 800）")
+    parser.add_argument("--out", help="输出执笔包 Markdown 路径（必须位于 drafts/ 或临时目录，严禁写 chapters/）")
+    parser.add_argument("--json", action="store_true", help="输出 JSON 元信息")
+    args = parser.parse_args(argv)
+
+    try:
+        res = assemble_write_pack(
+            Path(args.project_dir),
+            chapter=args.chapter,
+            scene_card_path=Path(args.scene_card),
+            genre_pack_path=Path(args.pack) if args.pack else None,
+            platform_pack_path=Path(args.platform_pack) if args.platform_pack else None,
+            max_total_chars=args.max_chars,
+            tail_budget=args.tail_budget,
+            pattern_budget=args.pattern_budget,
+            anchor_budget=args.anchor_budget,
+            pack_budget=args.pack_budget,
+            ledger_budget=args.ledger_budget,
+        )
+        if args.out:
+            out_p = Path(args.out)
+            if "chapters" in out_p.parts:
+                raise PermissionError(f"安全底线：执笔包不得写入 chapters/: {out_p}")
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text(res["pack_text"], encoding="utf-8")
+            res["written_to"] = out_p.as_posix()
+    except PermissionError as exc:
+        print(f"[SECURITY] {exc}", file=sys.stderr)
+        return 4
+    except ValueError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 2
+    except Exception as exc:
+        print(f"[IO_ERROR] {exc}", file=sys.stderr)
+        return 3
+
+    if args.json:
+        out_json = {k: v for k, v in res.items() if k != "pack_text"}
+        print(json.dumps(out_json, ensure_ascii=False, indent=2))
+    else:
+        print(res["pack_text"])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

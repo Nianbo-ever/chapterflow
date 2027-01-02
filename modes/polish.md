@@ -16,7 +16,7 @@
 python scripts/lint_prose.py <draft.md>
 ```
 - **硬失败（`hard_errors`，exit 1）**：未闭合引号、空正文、异常控制字符——**必须修复**；
-- **软警告（`soft_warnings`，exit 0）**：AI 套话密度、高频重复短语、超长段、对话占比提示——**仅作参考信号，绝不替作者强行改文体**（若作者刻意写长段氛围或密集对话，直接放行）。
+- **软警告（`soft_warnings`，exit 0）**：AI 套话密度、三类结构招式（`SYNONYM_TRIAD` 同义三层复述 / `OFFICIALESE_DIALECTIC` 公文翻案辩证腔 / `EMOTION_TELLING` 情绪总结贴标签）、高频重复短语、超长段、对话占比提示——**仅作参考信号，绝不替作者强行改文体**（若作者刻意写长段氛围或密集对话，直接放行）。
 
 ### 2. 精修四原则（手感正反例见 [craft/prose-taste.md](../craft/prose-taste.md)）
 1. **剧情功能与事实账不可动**：不改既定剧情走向、人物选择、章末钩子与已通过审稿的物理/时空/资源账；

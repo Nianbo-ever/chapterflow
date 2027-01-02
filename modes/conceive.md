@@ -2,15 +2,25 @@
 
 - **负责商业指标**：**点开率**（书名/简介/黄金三章前三段）× **追读率**（3–5 章核心循环、卷纲波浪、章末钩子）
 
-## 支持的 5 种规划形态（按需切入）
+## 支持的 6 种规划形态（按需切入）
+
+### 0. 开书前扫榜与选题决策（可选，服务点开率）
+新书定方向前，按 [market/README.md](../market/README.md) 走完三步轻量表：
+1. [market/rank-snapshot.md](../market/rank-snapshot.md)（采集目标平台公开榜单的抽象卖点结构，不录原文）；
+2. [market/genre-trend.md](../market/genre-trend.md)（提炼上升组合与饱和雷区）；
+3. [market/topic-decision.md](../market/topic-decision.md)（拍板后直接导出「目标读者」与「一句话卖点」填入 `book-card.md`）。
 
 ### 1. 书名与简介打磨（服务点开率）
 - 输出 3–5 组备选书名（前 8 字立住卖点、反差或核心筹码）；
 - 简介控制在 120–220 字，按「当下困境 → 独有筹码与规则反差 → 首次打脸/破局悬念 → 强钩子收口」写出具体画面，避免抽象口号。
 
-### 2. 开书立意与核心循环设计（服务追读率）
-- 填写 1 页 [templates/book-card.md](../templates/book-card.md)，定死一句话卖点、**3–5 章核心循环**、主角欲望/恐惧/筹码代价、长期对手与世界观硬规则；
-- 为主要出场角色建立 [templates/character-card.md](../templates/character-card.md)，尤其写透**语言指纹**（句长、高频词域、口癖、绝不会说的词）。
+### 2. 开书冷启动分层问答与核心循环设计（服务点开率 + 追读率）
+- **先读作者画像**：检查工作区或 `~/.chapterflow/author-profile.md`（模板见 [templates/author-profile.md](../templates/author-profile.md)）。凡已记录的平台、文风、视角与禁忌偏好**直接继承，跳过对应问题**，不让作者重复交代。
+- **三层递进问答**（每次只问一层、每层最多 3 问，作者给关键词即可展开）：
+  - **第一层·商业锚点**：① 这本书给哪类读者看、用什么一句话反差钩住点开？② 主角开局卡在什么切身死局里？③ 选定哪个平台包（`packs/platform-*.md`）与题材卡（`packs/*.md`）？
+  - **第二层·博弈引擎**：① 主角手里的独有筹码是什么，它的**硬代价与上限**在哪里？② 前 3–5 章靠什么核心循环持续出爽感或悬念？③ 长期对手想要什么、凭什么不能一波推平？
+  - **第三层·声音与人设**：① 主角与首位核心对手的**语言指纹**（句长、职业词域、绝不会说的话）？② 全书不可违背的世界观硬规则（最多 5 条）？
+- **直接落盘**：三层答完后，直接生成 1 页 [templates/book-card.md](../templates/book-card.md) 与主要角色的 [templates/character-card.md](../templates/character-card.md)（若作者顺带表达了长期偏好，提示是否追加进 `author-profile.md`）。
 
 ### 3. 黄金三章专项 & 卷纲/批量章纲
 - 使用 [templates/volume-outline.md](../templates/volume-outline.md)：
@@ -18,9 +28,10 @@
   - **卷纲与批量章纲**：按 3–5 章一个核心循环排好“压迫 → 博弈 → 兑现 → 喘息”波浪，再拆到每章 2–3 行章纲。
 
 ### 4. 单章走向决策 → 扩充版单页场景卡
-1. **读前情与查台账（连载续写必做）**：
+1. **读前情、查台账与取模式卡（连载续写必做）**：
    - 运行 `python scripts/collect_context.py <PROJECT_DIR> --chapter <N> --max-chars 3000` 安全读取已确认前情（自动拦截未来章节与未来剧透行）；
-   - 运行 `python scripts/merge_memory.py check-stale <PROJECT_DIR> --chapter <N>` 查看久未出场角色与逾期伏笔（**只提醒不阻断**）。
+   - 运行 `python scripts/merge_memory.py check-stale <PROJECT_DIR> --chapter <N>` 查看久未出场角色与逾期伏笔（**只提醒不阻断**）；
+   - （若项目已有 `distill/patterns/`）运行 `python scripts/pattern_index.py search <PROJECT_DIR>/distill/patterns --query "<本章冲突关键词>"` 检索 2–3 张高置信模式卡辅助填场景卡。
 2. **给 2–3 套真正不同的走向**（标注推荐方案，每套 5–7 行）：
    - **开场画面与核心冲突**：主角要做成什么、谁/什么在硬拦他？
    - **对手最优解**：反派按自身利益最合理的出招是什么？

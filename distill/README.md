@@ -1,38 +1,41 @@
-# 样本蒸馏与改稿回流协议（Distill）
+# 蒸馏管线与成卡门槛（Distill Pipeline）
 
-> **为什么重做蒸馏层**：不带样本的空泛品味词（如“写得更有张力”“节奏紧凑”）模型早已知道，注入执笔上下文几乎不产生可测差异。  
-> ChapterFlow v0.4 的蒸馏以**作者自己的满意样本**为输入，产出**可测量的统计指纹 + 具体锚段 + 改稿回流闭环**。
+- **服务商业指标**：**点开率 × 完读率 × 追读率**
+- **核心目标**：把书籍样本变成可检索、可验证、能在写作决策点自动取用的模式卡、分布指纹与锚段，而不是一堆读后感。
+- **版权铁律**：**只蒸馏作者自有文本与对标书的抽象机制**，严禁向模式卡或锚段库写入任何第三方小说原文、桥段或专名。
 
-## 版权与隔离底线
-- **只蒸馏作者自己的文本与抽象机制**，严禁把任何第三方作品原文、桥段或专名放进锚段库、风格卡或指纹文件。
+## 三类产物分目录存放（位于 `<PROJECT_DIR>/distill/`）
+1. **A. 作者文风（`distill/author/`）**：
+   - `style-fingerprint.json`：由 `scripts/style_fingerprint.py extract` 生成的分位数分布区间（句长/段长/对话占比）与句法节奏指标；
+   - `anchors.json` / `style-card.md`：作者自有满意锚段库，每段按功能打标（`opening` / `game` / `payoff` / `breath` / `cliffhanger`）；
+   - 人物语言指纹（对接 `characters.md`）。
+2. **B. 对标机制（`distill/patterns/`）**：
+   - 单机制模式卡 JSON（字段：`trigger_condition` → `action_sequence` → `emotion_effect` → `frequency` → `evidence_chapters` → `confidence` → `positioning` → `status`），只存抽象结构。
+3. **C. 题材平台规律（`distill/platform/`）**：
+   - `rhythm-band.json`：由 `scripts/distill_aggregate.py` 聚合出的节奏参数参考带（参考带，非机械配额），配合 `packs/platform-*.md` 使用。
 
-## 闭环四步
+---
 
-### 1. 样本输入 → 提取统计指纹
-挑选作者最满意的 **3–5 章自有正文**（如本书前几章终稿或同题材代表章），运行：
+## 模式卡成卡硬门槛（由 `scripts/distill_aggregate.py validate-card` 强校验）
+1. **跨样本复现**：同一机制须在 **≥3 章** 或 **≥2 本书** 重复出现，单章偶发现象不得成卡；
+2. **可执行结构动作**：`action_sequence` 必须含 ≥2 步具体可执行的动作序列，**严禁只有抽象形容词的空卡**（如“节奏紧凑、张力十足、情绪到位”）；
+3. **清晰元标注**：必须标注有效 `confidence`（`high` / `medium` / `low`）与合法 `positioning`（`入局` / `推进` / `兑现` / `喘息` / `反转` / `高潮`）；
+4. **留出验证淘汰**：经 `scripts/distill_validate.py` 留出验证后，命中率不优于随机基线的模式卡自动降级为 `status: "observe"`，移出检索池。
+
+---
+
+## 端到端命令流
 ```bash
-python scripts/style_fingerprint.py extract ch01.md ch02.md ch03.md --avoid "空气仿佛凝固" --json > <PROJECT_DIR>/distill/style-fingerprint.json
+# 1. 生成章级抽取骨架（再由模型按 EXTRACT_PROTOCOL.md 填完语义字段）
+python scripts/distill_extract.py skeleton <chapters_dir_or_file> --book-id book01 --out drafts/raw_extract.jsonl
+# 2. 强校验抽取记录字段与枚举
+python scripts/distill_extract.py validate drafts/raw_extract.jsonl
+# 3. 跨章聚合（>=10 章），生成模式卡草案与节奏参数带
+python scripts/distill_aggregate.py aggregate drafts/raw_extract.jsonl --out-dir <PROJECT_DIR>/distill
+# 4. 校验单张模式卡是否过成卡门槛
+python scripts/distill_aggregate.py validate-card <PROJECT_DIR>/distill/patterns/P-01.json
+# 5. BM25 检索模式卡/锚段（按定位/功能过滤）
+python scripts/pattern_index.py search <PROJECT_DIR>/distill/patterns --query "兑现 反杀" --positioning 兑现
+# 6. 留出验证：计算命中率 vs 随机基线，不达标自动降级为 observe
+python scripts/distill_validate.py <PROJECT_DIR>/distill/patterns drafts/holdout.jsonl --demote
 ```
-提取内容：均段字数、均句长、短句占比（≤12 字）、对话占比、高频实词偏好、AI 套话基线密度与自定义避用词。
-
-### 2. 建立定性风格卡与锚段库
-按 [../templates/style-card.md](../templates/style-card.md) 在 `<PROJECT_DIR>/distill/style-card.md` 写入：
-- 统计指纹摘要（给模型可感知的量化手感参照）；
-- 正向文风描述（叙事距离、呼吸节奏、情绪表达、对话质感）；
-- **1–3 段作者自有锚段**（按日常/紧张/兑现分类，每段 150–300 字）。
-
-### 3. 写时注入 / 审时比对偏差
-- **执笔（Write）**：从 `distill/style-card.md` 选取与本章情绪最贴近的 **1 段锚例 + 指纹摘要** 放入执笔正向包（严禁带入错题本本体）。
-- **审稿（Review）**：运行偏差比对，检查新章声音是否漂移（仅作参考提示，不强制锁死文体）：
-  ```bash
-  python scripts/style_fingerprint.py compare <PROJECT_DIR>/distill/style-fingerprint.json <PROJECT_DIR>/drafts/ch05.md
-  ```
-
-### 4. 作者改稿回流（Diff Feedback）
-作者亲手改完一章后，运行 diff 分析，把作者反复删掉的词、改短的句式和修正的节奏提炼成增量草案：
-```bash
-python scripts/style_fingerprint.py diff-feedback <PROJECT_DIR>/drafts/ch05.md <PROJECT_DIR>/chapters/ch05.md
-```
-经作者确认后：
-- 反复出现的写作病灶 → 追加进 `craft/mistake-log.md`（审稿用），同时把对应正向画面同步进 `craft/write-positive.md`（执笔用）；
-- 稳定的文风偏好 → 更新 `<PROJECT_DIR>/distill/style-card.md` 与锚段库。

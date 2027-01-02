@@ -2,8 +2,13 @@
 
 - **负责商业指标**：**完读率**（节奏呼吸、兑现密度、人味与声音连续性）+ **点开率/追读率落地**（把开篇前三段钩子与章末钩子写实）
 
-## 执笔正向包白名单（严格隔离）
-执笔上下文**只加载以下正向材料**，**严禁加载 `modes/review.md` 与 `craft/mistake-log.md`**（防止禁令污染创作手感）：
+## 执笔正向包白名单（严格隔离，先过硬门控再一键组装）
+**进入执笔前必须先通过场景卡确认门控，再由脚本生成执笔包**（严禁手工混入 `modes/review.md` 与 `craft/mistake-log.md`）：
+```bash
+python scripts/gate_check.py check <PROJECT_DIR> --chapter <N> --stage write
+python scripts/assemble_pack.py <PROJECT_DIR> --chapter <N> --scene-card <scene_card.md> --out <PROJECT_DIR>/drafts/ch<N>_write_pack.md
+```
+默认预算上限 6,000 字符（上章结尾 800–1200、模式卡 ≤800、锚段 ≤600、题材卡 ≤1000、台账投影 ≤800，超限按优先级裁剪并在包头显式标注）。执笔上下文**只加载以下正向材料**，**严禁加载 `modes/review.md` 与 `craft/mistake-log.md`**：
 1. **书卡精简版**（`book-card.md` 中的卖点、核心循环、文风基调）
 2. **上一章结尾 800–1200 字原文**（声音连续性靠原文不靠摘要；运行 `python scripts/collect_context.py <PROJECT_DIR> --chapter <N> --max-chars 3000 --tail-chars 1000`，预算优先保最近章原文结尾，设定不得挤占）
 3. **出场人物语言指纹**（来自 `characters.md` / 人物卡：口癖、句长、高频词域、绝不会说的词）

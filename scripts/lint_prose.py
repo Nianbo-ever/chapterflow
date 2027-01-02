@@ -48,6 +48,24 @@ DIALOGUE_RE = re.compile(r"“[^”]*”|「[^」]*」")
 CN_PHRASE_RE = re.compile(r"[\u4e00-\u9fff]{4,6}")
 CTRL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
+# 结构招式类软警告正则（从单点禁词升级为招式检测，原创规则，仅作软警告不替代作者决定文体）
+SYNONYM_TRIAD_RE = re.compile(
+    r"(?:既[^，。！？\n]{2,12}，又[^，。！？\n]{2,12}，(?:更|还)[^，。！？\n]{2,12}|"
+    r"[\u4e00-\u9fff]{2,4}的[\u4e00-\u9fff]{2,4}[、，][\u4e00-\u9fff]{2,4}的[\u4e00-\u9fff]{2,4}[、，][\u4e00-\u9fff]{2,4}的[\u4e00-\u9fff]{2,4}|"
+    r"(?:仿佛|宛如|犹如)[^，。！？\n]{2,14}[，；](?:仿佛|宛如|犹如)[^，。！？\n]{2,14}[，；](?:仿佛|宛如|犹如)[^，。！？\n]{2,14})"
+)
+OFFICIALESE_DIALECTIC_RE = re.compile(
+    r"(?:(?:不是|并非)[^，。！？\n]{2,18}[，,]而是[^，。！？\n]{2,20}|"
+    r"与其说[^，。！？\n]{2,18}[，,]不如说[^，。！？\n]{2,20}|"
+    r"不仅[^，。！？\n]{2,16}[，,](?:而且|更是|甚至)[^，。！？\n]{2,20}|"
+    r"(?:从某种意义上(?:来说|讲)|归根结底|总而言之|不可否认的是))"
+)
+EMOTION_TELLING_RE = re.compile(
+    r"(?:(?:他|她|主角|心里|心中|内心)(?:感到|觉得|涌起|充满了|泛起)(?:一阵|一股|无比|极其|莫名的|强烈的|深深的)?[\u4e00-\u9fff]{0,4}"
+    r"(?:愤怒|绝望|恐惧|震惊|悲伤|委屈|得意|欣喜|安心|无力|焦虑|紧张)|"
+    r"(?:一种|一股)难以言喻的[\u4e00-\u9fff]{2,6}(?:涌上心头|席卷全身|蔓延开来))"
+)
+
 
 def _configure_utf8() -> None:
     for stream in (sys.stdout, sys.stderr):
@@ -203,6 +221,31 @@ def lint_text(
             "message": f"对话占比 {dialogue_ratio:.1%}（仅作节奏提示，不限制文体）",
         })
 
+    # 结构招式类软警告（仅检出具体命中样本，不替作者决定文体）
+    triad_hits = [m.group(0) for m in SYNONYM_TRIAD_RE.finditer(cleaned)]
+    if triad_hits:
+        soft_warnings.append({
+            "code": "SYNONYM_TRIAD",
+            "message": f"检出 {len(triad_hits)} 处同义三层复述/机械排比招式，建议保留最有画面的一层",
+            "samples": triad_hits[:3],
+        })
+
+    dialectic_hits = [m.group(0) for m in OFFICIALESE_DIALECTIC_RE.finditer(cleaned)]
+    if dialectic_hits:
+        soft_warnings.append({
+            "code": "OFFICIALESE_DIALECTIC",
+            "message": f"检出 {len(dialectic_hits)} 处公文翻案辩证腔，建议改为人物直觉判断或具体动作",
+            "samples": dialectic_hits[:3],
+        })
+
+    telling_hits = [m.group(0) for m in EMOTION_TELLING_RE.finditer(cleaned)]
+    if telling_hits:
+        soft_warnings.append({
+            "code": "EMOTION_TELLING",
+            "message": f"检出 {len(telling_hits)} 处情绪总结贴标签句，建议替换为生理反应或微动作现场",
+            "samples": telling_hits[:3],
+        })
+
     guard_stats = None
     if original_text is not None:
         g_errs, guard_stats = _check_deletion_guard(original_text, text, max_delete_ratio=max_delete_ratio)
@@ -218,6 +261,11 @@ def lint_text(
             "dialogue_ratio": dialogue_ratio,
             "ai_cliche_count": cliche_total,
             "ai_cliche_per_1k": cliche_per_1k,
+            "structural_hits": {
+                "synonym_triad": len(triad_hits),
+                "officialese_dialectic": len(dialectic_hits),
+                "emotion_telling": len(telling_hits),
+            },
         },
         "deletion_guard": guard_stats,
         "hard_errors": hard_errors,

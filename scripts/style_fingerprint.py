@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""ChapterFlow v0.4.0 — 样本风格指纹提取、新章偏差校验与改稿 diff 回流工具（只读、零外部依赖）。
+"""ChapterFlow v0.5.0 — 样本风格分布指纹提取、区间偏差校验与改稿 diff 分析工具（只读、零外部依赖）。
 
-仅提取统计指纹与抽象模式，绝不保存第三方原文或专名。
+设计变更（v0.5.0）：
+  - 移除高频词统计，改为分位数分布区间（P10/P25/P50/P75/P90）与句法节奏指标；
+  - 偏差判定仅在新章指标落出基线分布区间外时才发出温和提醒，不替作者锁死文体；
+  - 严禁保存第三方原文或专名。
 
 Exit codes:
   0 OK | 2 BAD_ARGS | 3 IO_ERROR
@@ -11,10 +14,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import statistics
 import sys
-from collections import Counter
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -22,13 +25,6 @@ from count_words import count_segment_words, read_text_strict, split_semantic_pa
 from lint_prose import AI_CLICHES, DIALOGUE_RE
 
 SENTENCE_SPLIT_RE = re.compile(r"[。！？!?…]+")
-CN_WORD_RE = re.compile(r"[\u4e00-\u9fff]{2,3}")
-STOPWORDS = {
-    "一个", "这个", "那个", "什么", "怎么", "不是", "没有", "已经", "自己", "他们",
-    "我们", "你们", "还是", "但是", "因为", "所以", "如果", "虽然", "然后", "不过",
-    "就是", "可以", "这样", "那样", "这里", "那里", "时候", "现在", "知道", "觉得",
-    "看着", "说道", "一下", "一点", "起来", "出来", "进去", "过来", "过去", "下来",
-}
 
 
 def _configure_utf8() -> None:
@@ -40,18 +36,57 @@ def _configure_utf8() -> None:
                 pass
 
 
+def _quantile(sorted_vals: list[float], q: float) -> float:
+    if not sorted_vals:
+        return 0.0
+    if len(sorted_vals) == 1:
+        return round(float(sorted_vals[0]), 3)
+    pos = (len(sorted_vals) - 1) * q
+    lo = math.floor(pos)
+    hi = math.ceil(pos)
+    if lo == hi:
+        return round(float(sorted_vals[lo]), 3)
+    val = sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * (pos - lo)
+    return round(float(val), 3)
+
+
+def _distribution_summary(values: list[float]) -> dict:
+    sv = sorted(float(v) for v in values)
+    if not sv:
+        return {"p10": 0.0, "p25": 0.0, "p50": 0.0, "p75": 0.0, "p90": 0.0, "mean": 0.0}
+    return {
+        "p10": _quantile(sv, 0.10),
+        "p25": _quantile(sv, 0.25),
+        "p50": _quantile(sv, 0.50),
+        "p75": _quantile(sv, 0.75),
+        "p90": _quantile(sv, 0.90),
+        "mean": round(statistics.mean(sv), 3),
+    }
+
+
 def analyze_single_text(text: str) -> dict:
     cleaned = strip_non_prose(text)
     paragraphs = split_semantic_paragraphs(cleaned)
     para_words = [count_segment_words(p) for p in paragraphs]
     total_words = sum(para_words)
 
-    sentences: list[int] = []
+    sent_words: list[int] = []
+    comma_total = 0
     for p in paragraphs:
         for seg in SENTENCE_SPLIT_RE.split(p):
-            w = count_segment_words(seg.strip())
+            s = seg.strip()
+            w = count_segment_words(s)
             if w > 0:
-                sentences.append(w)
+                sent_words.append(w)
+                comma_total += s.count("，") + s.count(",")
+
+    sent_n = len(sent_words)
+    short_sent_ratio = round(sum(1 for w in sent_words if w <= 12) / sent_n, 3) if sent_n else 0.0
+    long_sent_ratio = round(sum(1 for w in sent_words if w >= 35) / sent_n, 3) if sent_n else 0.0
+    comma_per_sentence = round(comma_total / sent_n, 3) if sent_n else 0.0
+
+    exclam_q_count = cleaned.count("！") + cleaned.count("!") + cleaned.count("？") + cleaned.count("?")
+    emotion_punct_ratio = round(exclam_q_count / sent_n, 3) if sent_n else 0.0
 
     dialogue_words = sum(count_segment_words(m.group(0)) for m in DIALOGUE_RE.finditer(cleaned))
     dialogue_ratio = round(dialogue_words / total_words, 3) if total_words > 0 else 0.0
@@ -59,80 +94,99 @@ def analyze_single_text(text: str) -> dict:
     cliche_count = sum(cleaned.count(c) for c in AI_CLICHES)
     cliche_per_1k = round(cliche_count * 1000.0 / total_words, 2) if total_words > 0 else 0.0
 
-    word_counter: Counter[str] = Counter()
-    for p in paragraphs:
-        for tok in CN_WORD_RE.findall(p):
-            if tok not in STOPWORDS:
-                word_counter[tok] += 1
-
-    short_sent_ratio = round(sum(1 for s in sentences if s <= 12) / len(sentences), 3) if sentences else 0.0
     return {
         "pure_words": total_words,
         "paragraph_count": len(paragraphs),
+        "sentence_count": sent_n,
         "avg_para_words": round(statistics.mean(para_words), 1) if para_words else 0.0,
-        "median_para_words": round(statistics.median(para_words), 1) if para_words else 0.0,
-        "sentence_count": len(sentences),
-        "avg_sentence_words": round(statistics.mean(sentences), 1) if sentences else 0.0,
-        "median_sentence_words": round(statistics.median(sentences), 1) if sentences else 0.0,
-        "short_sentence_ratio": short_sent_ratio,
+        "avg_sentence_words": round(statistics.mean(sent_words), 1) if sent_words else 0.0,
         "dialogue_ratio": dialogue_ratio,
+        "syntax_rhythm": {
+            "short_sentence_ratio": short_sent_ratio,
+            "long_sentence_ratio": long_sent_ratio,
+            "comma_per_sentence": comma_per_sentence,
+            "emotion_punct_ratio": emotion_punct_ratio,
+        },
         "ai_cliche_per_1k": cliche_per_1k,
-        "top_tokens": word_counter,
+        "_para_words": para_words,
+        "_sent_words": sent_words,
     }
+
+
+def _band(vals: list[float], pad: float) -> list[float]:
+    dist = _distribution_summary(vals)
+    lo = round(max(0.0, dist["p10"] - pad), 3)
+    hi = round(dist["p90"] + pad, 3)
+    return [lo, hi]
 
 
 def extract_fingerprint(files: list[Path], avoid_words: list[str] | None = None) -> dict:
     if not files:
         raise ValueError("至少需要提供 1 个样本章节（推荐作者满意的 3–5 章）")
-    per_file = []
-    agg_counter: Counter[str] = Counter()
-    for f in files:
-        st = analyze_single_text(read_text_strict(f))
-        agg_counter.update(st["top_tokens"])
-        per_file.append({k: v for k, v in st.items() if k != "top_tokens"})
+    per_file = [analyze_single_text(read_text_strict(f)) for f in files]
+    all_paras = [w for item in per_file for w in item["_para_words"]]
+    all_sents = [w for item in per_file for w in item["_sent_words"]]
 
-    def _avg(key: str) -> float:
-        return round(statistics.mean(item[key] for item in per_file), 3)
+    avg_paras = [item["avg_para_words"] for item in per_file]
+    avg_sents = [item["avg_sentence_words"] for item in per_file]
+    dlg_ratios = [item["dialogue_ratio"] for item in per_file]
+    short_ratios = [item["syntax_rhythm"]["short_sentence_ratio"] for item in per_file]
+    long_ratios = [item["syntax_rhythm"]["long_sentence_ratio"] for item in per_file]
+    comma_dens = [item["syntax_rhythm"]["comma_per_sentence"] for item in per_file]
+    emo_ratios = [item["syntax_rhythm"]["emotion_punct_ratio"] for item in per_file]
+    cliche_rates = [item["ai_cliche_per_1k"] for item in per_file]
 
     return {
-        "schema": "chapterflow.style_fingerprint.v1",
+        "schema": "chapterflow.style_fingerprint.v2",
         "sample_count": len(files),
         "sample_names": [f.name for f in files],
-        "baseline": {
-            "avg_para_words": round(_avg("avg_para_words"), 1),
-            "avg_sentence_words": round(_avg("avg_sentence_words"), 1),
-            "short_sentence_ratio": _avg("short_sentence_ratio"),
-            "dialogue_ratio": _avg("dialogue_ratio"),
-            "ai_cliche_per_1k": round(_avg("ai_cliche_per_1k"), 2),
+        "distributions": {
+            "paragraph_words": _distribution_summary(all_paras),
+            "sentence_words": _distribution_summary(all_sents),
+            "chapter_dialogue_ratio": _distribution_summary(dlg_ratios),
         },
-        "top_lexical_habits": [{"token": t, "count": c} for t, c in agg_counter.most_common(15)],
+        "rhythm_bands": {
+            "avg_para_words": _band(avg_paras, pad=10.0),
+            "avg_sentence_words": _band(avg_sents, pad=2.5),
+            "dialogue_ratio": _band(dlg_ratios, pad=0.10),
+            "short_sentence_ratio": _band(short_ratios, pad=0.12),
+            "long_sentence_ratio": _band(long_ratios, pad=0.10),
+            "comma_per_sentence": _band(comma_dens, pad=0.45),
+            "emotion_punct_ratio": _band(emo_ratios, pad=0.15),
+            "ai_cliche_per_1k": [0.0, round(max(cliche_rates) + 1.0, 2)],
+        },
         "avoid_words": avoid_words or [],
     }
 
 
 def compare_against_baseline(baseline_data: dict, chapter_path: Path) -> dict:
-    base = baseline_data.get("baseline", {})
-    ch = analyze_single_text(read_text_strict(chapter_path))
+    bands = baseline_data.get("rhythm_bands", {})
+    raw_text = read_text_strict(chapter_path)
+    ch = analyze_single_text(raw_text)
     avoid_words = baseline_data.get("avoid_words", [])
-    raw_clean = strip_non_prose(read_text_strict(chapter_path))
+    raw_clean = strip_non_prose(raw_text)
 
-    deltas = {
-        "avg_para_words": round(ch["avg_para_words"] - float(base.get("avg_para_words", 0.0)), 1),
-        "avg_sentence_words": round(ch["avg_sentence_words"] - float(base.get("avg_sentence_words", 0.0)), 1),
-        "short_sentence_ratio": round(ch["short_sentence_ratio"] - float(base.get("short_sentence_ratio", 0.0)), 3),
-        "dialogue_ratio": round(ch["dialogue_ratio"] - float(base.get("dialogue_ratio", 0.0)), 3),
-        "ai_cliche_per_1k": round(ch["ai_cliche_per_1k"] - float(base.get("ai_cliche_per_1k", 0.0)), 2),
+    current_metrics = {
+        "avg_para_words": ch["avg_para_words"],
+        "avg_sentence_words": ch["avg_sentence_words"],
+        "dialogue_ratio": ch["dialogue_ratio"],
+        "short_sentence_ratio": ch["syntax_rhythm"]["short_sentence_ratio"],
+        "long_sentence_ratio": ch["syntax_rhythm"]["long_sentence_ratio"],
+        "comma_per_sentence": ch["syntax_rhythm"]["comma_per_sentence"],
+        "emotion_punct_ratio": ch["syntax_rhythm"]["emotion_punct_ratio"],
+        "ai_cliche_per_1k": ch["ai_cliche_per_1k"],
     }
 
     notices: list[str] = []
-    if abs(deltas["avg_para_words"]) >= 25:
-        notices.append(f"均段字数偏离基线 {deltas['avg_para_words']:+.1f} 字")
-    if abs(deltas["avg_sentence_words"]) >= 5:
-        notices.append(f"均句长偏离基线 {deltas['avg_sentence_words']:+.1f} 字")
-    if abs(deltas["dialogue_ratio"]) >= 0.20:
-        notices.append(f"对话占比偏离基线 {deltas['dialogue_ratio']:+.1%}")
-    if deltas["ai_cliche_per_1k"] >= 1.0:
-        notices.append(f"AI 套话密度高于基线 {deltas['ai_cliche_per_1k']:+.2f}/千字")
+    out_of_band: dict[str, dict] = {}
+    for metric, val in current_metrics.items():
+        if metric not in bands:
+            continue
+        lo, hi = float(bands[metric][0]), float(bands[metric][1])
+        if val < lo or val > hi:
+            direction = "偏低" if val < lo else "偏高"
+            out_of_band[metric] = {"value": val, "band": [lo, hi], "direction": direction}
+            notices.append(f"{metric}={val} 落在基线区间 [{lo}, {hi}] 之外（{direction}）")
 
     avoid_hits = {w: raw_clean.count(w) for w in avoid_words if w and raw_clean.count(w) > 0}
     if avoid_hits:
@@ -140,70 +194,55 @@ def compare_against_baseline(baseline_data: dict, chapter_path: Path) -> dict:
 
     return {
         "chapter": chapter_path.name,
-        "baseline": base,
-        "current": {k: v for k, v in ch.items() if k != "top_tokens"},
-        "deltas": deltas,
+        "current": current_metrics,
+        "rhythm_bands": bands,
+        "out_of_band": out_of_band,
         "avoid_hits": avoid_hits,
         "drift_notices": notices,
     }
 
 
 def analyze_diff_feedback(draft_path: Path, edited_path: Path) -> dict:
-    """分析作者亲手修改稿与初稿的 diff，提炼删词与节奏变化草案（供人工确认回流错题本/风格卡）。"""
+    """计算初稿与作者修改稿的改动率与节奏变化，供回流闭环判定。"""
     draft_clean = strip_non_prose(read_text_strict(draft_path))
     edited_clean = strip_non_prose(read_text_strict(edited_path))
     d_stats = analyze_single_text(draft_clean)
     e_stats = analyze_single_text(edited_clean)
 
-    matcher = SequenceMatcher(None, draft_clean, edited_clean)
-    deleted_chunks: list[str] = []
-    inserted_chunks: list[str] = []
-    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
-        if tag in ("delete", "replace"):
-            chunk = draft_clean[i1:i2].strip()
-            if 2 <= len(chunk) <= 40:
-                deleted_chunks.append(chunk)
-        if tag in ("insert", "replace"):
-            chunk = edited_clean[j1:j2].strip()
-            if 2 <= len(chunk) <= 40:
-                inserted_chunks.append(chunk)
-
-    del_tokens: Counter[str] = Counter()
-    for ch in deleted_chunks:
-        for tok in CN_WORD_RE.findall(ch):
-            if tok not in STOPWORDS:
-                del_tokens[tok] += 1
+    sim = SequenceMatcher(None, draft_clean, edited_clean).ratio()
+    change_ratio = round(1.0 - sim, 4)
 
     return {
         "draft": draft_path.name,
         "edited": edited_path.name,
+        "change_ratio": change_ratio,
         "word_delta": e_stats["pure_words"] - d_stats["pure_words"],
         "avg_para_delta": round(e_stats["avg_para_words"] - d_stats["avg_para_words"], 1),
         "avg_sentence_delta": round(e_stats["avg_sentence_words"] - d_stats["avg_sentence_words"], 1),
         "dialogue_ratio_delta": round(e_stats["dialogue_ratio"] - d_stats["dialogue_ratio"], 3),
-        "frequently_deleted_tokens": [{"token": t, "count": c} for t, c in del_tokens.most_common(10)],
-        "sample_deleted_count": len(deleted_chunks),
-        "sample_inserted_count": len(inserted_chunks),
-        "note": "仅生成回流草案，须经作者确认后再追加至 craft/mistake-log.md 或 distill/style-card.md。",
+        "short_sentence_delta": round(
+            e_stats["syntax_rhythm"]["short_sentence_ratio"] - d_stats["syntax_rhythm"]["short_sentence_ratio"], 3
+        ),
+        "note": "仅生成回流草案，须经作者确认后再更新风格卡与错题本。",
     }
 
 
 def main(argv: list[str] | None = None) -> int:
     _configure_utf8()
-    parser = argparse.ArgumentParser(description="ChapterFlow v0.4.0 风格指纹提取与偏差校验")
+    parser = argparse.ArgumentParser(description="ChapterFlow v0.5.0 风格分布指纹提取与区间偏差校验")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_ext = sub.add_parser("extract", help="从作者满意的 3–5 章样本提取统计指纹")
+    p_ext = sub.add_parser("extract", help="从作者满意的 3–5 章样本提取分布指纹")
     p_ext.add_argument("files", nargs="+", help="样本章节文件路径")
     p_ext.add_argument("--avoid", action="append", default=[], help="自定义禁用词（可多次传入）")
     p_ext.add_argument("--json", action="store_true", help="输出 JSON")
 
-    p_cmp = sub.add_parser("compare", help="对比新章与基线指纹 JSON")
+    p_cmp = sub.add_parser("compare", help="对比新章是否落出基线分布区间")
     p_cmp.add_argument("baseline_json", help="extract 产出的指纹 JSON 文件路径")
     p_cmp.add_argument("chapter_file", help="待审新章路径")
     p_cmp.add_argument("--json", action="store_true", help="输出 JSON")
 
-    p_diff = sub.add_parser("diff-feedback", help="分析初稿与作者修改稿的 diff 提炼回流草案")
+    p_diff = sub.add_parser("diff-feedback", help="分析初稿与作者修改稿的改动率与节奏变化")
     p_diff.add_argument("draft_file", help="AI 初稿路径")
     p_diff.add_argument("edited_file", help="作者亲手修改后的终稿路径")
     p_diff.add_argument("--json", action="store_true", help="输出 JSON")
@@ -224,10 +263,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[IO_ERROR] {exc}", file=sys.stderr)
         return 3
 
-    if args.json:
-        print(json.dumps(res, ensure_ascii=False, indent=2))
-    else:
-        print(json.dumps(res, ensure_ascii=False, indent=2))
+    print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0
 
 

@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""ChapterFlow v0.4.0 — 记忆增量确认后一键合并 + 台账遗忘提醒工具（零外部依赖）。
+"""ChapterFlow v0.5.0 — 结构化故事状态入账、台账投影、人物信念查询与遗忘提醒工具（零外部依赖）。
+
+单一事实源：<PROJECT_DIR>/state/story_state.json（四层：world_facts / characters / character_beliefs / open_commitments + resources）
+人类可读视图：由本脚本确定性投影生成 ledger/characters.md、foreshadowing.md、resources.md、beliefs.md。
 
 安全底线：
   - 未显式传入 --confirm 时严禁写入任何文件（仅 dry-run 预览）；
   - 严禁修改 chapters/ 目录或任何项目外路径与符号链接；
-  - 遗忘提醒（check-stale）只提醒不阻断，始终返回 exit 0。
+  - 同一 delta 重复合并完全幂等，无重复行；
+  - check-stale 遗忘提醒只提醒不阻断，始终返回 exit 0。
 
 Exit codes:
   0 OK | 2 BAD_ARGS | 3 IO_ERROR | 4 SECURITY_VIOLATION
@@ -20,16 +24,40 @@ from pathlib import Path
 
 from collect_context import is_within_root, read_text_strict
 
-SECTION_TARGETS = {
+TABLE_SECTIONS = {
+    "人物状态": {
+        "target": "ledger/characters.md",
+        "title": "# 人物状态台账（Characters Ledger）",
+        "headers": ["人物", "当前位置", "伤势/穿戴/状态", "关系与认知变化", "最近出场章", "备注"],
+    },
+    "人物信念": {
+        "target": "ledger/beliefs.md",
+        "title": "# 人物信念台账（Character Beliefs Ledger）",
+        "headers": ["人物", "已知事实（Knows）", "未知 / 盲区（Unknowns）", "误判（Misbeliefs）", "更新章"],
+    },
+    "关键资源": {
+        "target": "ledger/resources.md",
+        "title": "# 关键资源与消耗品台账（Resources Ledger）",
+        "headers": ["资源/道具", "持有人/位置", "当前余量与状态", "来源章", "最近变更记录"],
+    },
+    "伏笔与承诺": {
+        "target": "ledger/foreshadowing.md",
+        "title": "# 伏笔与承诺/兑现台账（Foreshadowing Ledger）",
+        "headers": ["编号", "埋设章", "伏笔/读者承诺内容", "预期兑现窗口", "状态", "备注/实际兑现章"],
+    },
+}
+
+LIST_SECTIONS = {
     "不可逆事件": "memory/timeline.md",
-    "人物状态": "ledger/characters.md",
-    "关键资源": "ledger/resources.md",
-    "伏笔与承诺": "ledger/foreshadowing.md",
     "新增重要实体": "memory/entities.md",
     "信息边界": "memory/knowledge.md",
 }
 
-CHAPTER_NUM_RE = re.compile(r"(?:第\s*(\d+)\s*章|ch\s*0*(\d+)|\b(\d+)\b)", re.I)
+ALL_SECTION_KEYS = tuple(list(TABLE_SECTIONS.keys()) + list(LIST_SECTIONS.keys()))
+CHAPTER_NUM_RE = re.compile(r"(?:第\s*(\d+)\s*[章回节]|ch(?:apter)?[_\-\s]*0*(\d+)|\b(\d+)\b)", re.I)
+HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+TABLE_SEP_RE = re.compile(r"^\|[\s\-:|]+\|$")
+HEADER_FIRST_CELLS = {"人物", "角色", "姓名", "编号", "ID", "资源/道具", "资源", "道具"}
 
 
 def _configure_utf8() -> None:
@@ -41,93 +69,17 @@ def _configure_utf8() -> None:
                 pass
 
 
-def parse_memory_delta(delta_text: str) -> tuple[str, dict[str, list[str]]]:
-    """解析 memory-delta.md，返回 (章节标签, {目标键: [条目行]})。"""
-    chapter_label = "未标注章节"
-    m_ch = re.search(r"对应章节[：:]\s*(.+)", delta_text)
-    if m_ch:
-        chapter_label = m_ch.group(1).strip()
-
-    buckets: dict[str, list[str]] = {k: [] for k in SECTION_TARGETS}
-    current_key: str | None = None
-
-    for raw_line in delta_text.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith(">"):
-            continue
-        matched_key = None
-        for key in SECTION_TARGETS:
-            if re.match(rf"^(?:#{{1,4}}\s*|-\s*\*\*){key}", line):
-                matched_key = key
-                break
-        if matched_key:
-            current_key = matched_key
-            # 若同一行冒号后直接带内容，也收录
-            after = re.split(r"[：:]", line, maxsplit=1)
-            if len(after) == 2:
-                val = after[1].strip().strip("*").strip()
-                if val and not (val.startswith("（") and val.endswith("）")):
-                    buckets[current_key].append(val)
-            continue
-        if current_key and (line.startswith("-") or line.startswith("|") or line.startswith("*")):
-            if not re.match(r"^\|[\s\-:|]+\|$", line):
-                buckets[current_key].append(line)
-
-    return chapter_label, {k: v for k, v in buckets.items() if v}
+def _strip_comments(text: str) -> str:
+    return HTML_COMMENT_RE.sub("", text)
 
 
-def _safe_target_path(root: Path, rel_target: str) -> Path:
-    cand = root / rel_target
-    if rel_target.startswith("chapters/") or rel_target == "chapters":
-        raise PermissionError(f"禁止写入正式稿目录: {rel_target}")
-    # 若目标文件尚不存在，检查其父目录（或存在的最近祖先）防符号链接与越界
-    resolved_root = root.resolve(strict=True)
-    probe = cand
-    while not probe.exists() and probe != probe.parent:
-        probe = probe.parent
-    if not is_within_root(resolved_root, probe):
-        raise PermissionError(f"目标路径越界或包含符号链接: {rel_target}")
-    if cand.exists() and not is_within_root(resolved_root, cand):
-        raise PermissionError(f"目标文件越界或为符号链接: {rel_target}")
-    return cand
+def _split_md_row(line: str) -> list[str]:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
 
 
-def apply_memory_delta(project_dir: Path, delta_path: Path, confirm: bool) -> dict:
-    if not project_dir.exists() or not project_dir.is_dir():
-        raise FileNotFoundError(f"作品目录不存在: {project_dir}")
-    root = project_dir.resolve(strict=True)
-    if not is_within_root(root, delta_path):
-        raise PermissionError(f"拒绝读取项目外或符号链接 delta 文件: {delta_path}")
-
-    chapter_label, buckets = parse_memory_delta(read_text_strict(delta_path))
-    planned_updates: list[dict] = []
-
-    for key, lines in buckets.items():
-        rel_target = SECTION_TARGETS[key]
-        target_path = _safe_target_path(root, rel_target)
-        block = f"\n\n### {chapter_label} — {key}\n" + "\n".join(lines) + "\n"
-        planned_updates.append({
-            "section": key,
-            "target": rel_target,
-            "line_count": len(lines),
-            "preview": block.strip(),
-        })
-        if confirm:
-            target_path.parent.mkdir(parents=True, exist_ok=True)
-            if target_path.exists():
-                existing = read_text_strict(target_path)
-                target_path.write_text(existing.rstrip() + block, encoding="utf-8")
-            else:
-                header = f"# {key}台账（ChapterFlow）\n"
-                target_path.write_text(header + block, encoding="utf-8")
-
-    return {
-        "project_dir": root.as_posix(),
-        "chapter": chapter_label,
-        "confirmed": confirm,
-        "written": confirm and bool(planned_updates),
-        "updates": planned_updates,
-    }
+def _format_md_row(cols: list[str], width: int) -> str:
+    padded = (cols + [""] * width)[:width]
+    return "| " + " | ".join(padded) + " |"
 
 
 def _extract_first_int(cell: str) -> int | None:
@@ -140,70 +92,435 @@ def _extract_first_int(cell: str) -> int | None:
     return None
 
 
+def _is_placeholder_line(text: str) -> bool:
+    s = text.strip().lstrip("-*").strip()
+    if not s:
+        return True
+    if s.startswith("（") and s.endswith("）"):
+        return True
+    if s.endswith("：") or s.endswith(":"):
+        return True
+    return False
+
+
+def _split_items(cell: str) -> list[str]:
+    if not cell or cell in ("无", "-", "—"):
+        return []
+    return [x.strip() for x in re.split(r"[;；、]", cell) if x.strip()]
+
+
+def _empty_state() -> dict:
+    return {
+        "schema": "chapterflow.story_state.v1",
+        "last_updated_chapter": 0,
+        "world_facts": [],
+        "characters": {},
+        "character_beliefs": {},
+        "open_commitments": {},
+        "resources": {},
+    }
+
+
+def load_story_state(root: Path) -> dict:
+    state_path = root / "state" / "story_state.json"
+    if not state_path.exists():
+        return _empty_state()
+    if not is_within_root(root, state_path):
+        raise PermissionError(f"状态文件路径非法: {state_path}")
+    data = json.loads(read_text_strict(state_path))
+    base = _empty_state()
+    base.update(data)
+    return base
+
+
+def parse_memory_delta(delta_text: str) -> tuple[str, int | None, dict[str, list[str]]]:
+    """解析 memory-delta.md，返回 (章节标签, 章节号, {区块名: [有效行]})。"""
+    cleaned = _strip_comments(delta_text)
+    chapter_label = "未标注章节"
+    m_ch = re.search(r"对应章节\*?\*?[：:]\s*(.+)", cleaned)
+    if m_ch:
+        chapter_label = m_ch.group(1).strip().strip("*").strip()
+    ch_no = _extract_first_int(chapter_label)
+
+    buckets: dict[str, list[str]] = {k: [] for k in ALL_SECTION_KEYS}
+    current_key: str | None = None
+
+    for raw_line in cleaned.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith(">"):
+            continue
+        matched_key = None
+        for key in ALL_SECTION_KEYS:
+            if re.match(rf"^(?:#{{1,4}}\s*|-\s*\*\*){key}", line):
+                matched_key = key
+                break
+        if matched_key:
+            current_key = matched_key
+            continue
+        if current_key is None:
+            continue
+
+        if current_key in TABLE_SECTIONS:
+            row_str = line[1:].strip() if line.startswith("- |") else line
+            if not row_str.startswith("|") or TABLE_SEP_RE.match(row_str):
+                continue
+            cols = _split_md_row(row_str)
+            if not cols or not cols[0] or cols[0] in HEADER_FIRST_CELLS:
+                continue
+            buckets[current_key].append(row_str)
+        else:
+            if (line.startswith("-") or line.startswith("*")) and not _is_placeholder_line(line):
+                buckets[current_key].append(line)
+
+    return chapter_label, ch_no, {k: v for k, v in buckets.items() if v}
+
+
+def _safe_target_path(root: Path, rel_target: str) -> Path:
+    cand = root / rel_target
+    if rel_target.startswith("chapters/") or rel_target == "chapters":
+        raise PermissionError(f"禁止写入正式稿目录: {rel_target}")
+    resolved_root = root.resolve(strict=True)
+    probe = cand
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    if not is_within_root(resolved_root, probe):
+        raise PermissionError(f"目标路径越界或包含符号链接: {rel_target}")
+    if cand.exists() and not is_within_root(resolved_root, cand):
+        raise PermissionError(f"目标文件越界或为符号链接: {rel_target}")
+    return cand
+
+
+def _merge_unique(existing: list[str], incoming: list[str]) -> list[str]:
+    out = list(existing)
+    for item in incoming:
+        if item not in out:
+            out.append(item)
+    return out
+
+
+def _apply_buckets_to_state(state: dict, chapter_label: str, ch_no: int | None, buckets: dict[str, list[str]]) -> dict:
+    ch_val = ch_no or 0
+    if ch_val > int(state.get("last_updated_chapter", 0)):
+        state["last_updated_chapter"] = ch_val
+
+    # 1. 世界事实（不可逆事件，按 (chapter, fact) 去重幂等）
+    existing_facts = {(f.get("chapter"), f.get("fact")) for f in state["world_facts"]}
+    for line in buckets.get("不可逆事件", []):
+        fact = line.lstrip("-* ").strip()
+        key = (ch_val, fact)
+        if fact and key not in existing_facts:
+            state["world_facts"].append({"chapter": ch_val, "fact": fact})
+            existing_facts.add(key)
+
+    # 2. 人物状态（按人物名主键 upsert）
+    for row in buckets.get("人物状态", []):
+        cols = (_split_md_row(row) + [""] * 6)[:6]
+        name = cols[0]
+        last_seen = _extract_first_int(cols[4]) or ch_val
+        state["characters"][name] = {
+            "location": cols[1],
+            "condition": cols[2],
+            "relations": cols[3],
+            "last_seen_chapter": last_seen,
+            "note": cols[5],
+        }
+
+    # 3. 人物信念（按人物名主键合并 knows/unknowns/misbeliefs；若新知已在 unknowns 中则自动移除盲区）
+    for row in buckets.get("人物信念", []):
+        cols = (_split_md_row(row) + [""] * 4)[:4]
+        name = cols[0]
+        cur = state["character_beliefs"].get(
+            name, {"knows": [], "unknowns": [], "misbeliefs": [], "updated_chapter": ch_val}
+        )
+        new_knows = _split_items(cols[1])
+        new_unknowns = _split_items(cols[2])
+        new_mis = _split_items(cols[3])
+        knows = _merge_unique(cur.get("knows", []), new_knows)
+        unknowns = [u for u in _merge_unique(cur.get("unknowns", []), new_unknowns) if u not in knows]
+        misbeliefs = [m for m in _merge_unique(cur.get("misbeliefs", []), new_mis) if m not in knows]
+        state["character_beliefs"][name] = {
+            "knows": knows,
+            "unknowns": unknowns,
+            "misbeliefs": misbeliefs,
+            "updated_chapter": ch_val,
+        }
+
+    # 4. 关键资源（按资源名主键 upsert）
+    for row in buckets.get("关键资源", []):
+        cols = (_split_md_row(row) + [""] * 5)[:5]
+        res_name = cols[0]
+        state["resources"][res_name] = {
+            "holder": cols[1],
+            "status": cols[2],
+            "source_chapter": _extract_first_int(cols[3]) or ch_val,
+            "last_change": cols[4],
+        }
+
+    # 5. 开放承诺 / 伏笔（按编号主键 upsert）
+    for row in buckets.get("伏笔与承诺", []):
+        cols = (_split_md_row(row) + [""] * 6)[:6]
+        fid = cols[0]
+        state["open_commitments"][fid] = {
+            "planted_chapter": _extract_first_int(cols[1]) or ch_val,
+            "content": cols[2],
+            "due_chapter": _extract_first_int(cols[3]),
+            "status": cols[4] or "待兑现",
+            "note": cols[5],
+        }
+
+    return state
+
+
+def project_state_to_ledgers(root: Path, state: dict) -> list[str]:
+    """从 state/story_state.json 确定性投影生成 4 份只读 Markdown 台账视图。"""
+    projected: list[str] = []
+
+    def _write_table(rel: str, title: str, headers: list[str], rows: list[list[str]]) -> None:
+        target = _safe_target_path(root, rel)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        w = len(headers)
+        lines = [
+            title,
+            "",
+            "> 本视图由 `state/story_state.json` 自动投影生成（请勿手改，更新请走 `merge_memory.py apply --confirm`）。",
+            "",
+            _format_md_row(headers, w),
+            "|" + "|".join(["---"] * w) + "|",
+        ]
+        for r in rows:
+            lines.append(_format_md_row(r, w))
+        target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        projected.append(rel)
+
+    if state["characters"]:
+        rows = [
+            [
+                name,
+                c.get("location", ""),
+                c.get("condition", ""),
+                c.get("relations", ""),
+                f"第 {c.get('last_seen_chapter', 0)} 章" if c.get("last_seen_chapter") else "",
+                c.get("note", ""),
+            ]
+            for name, c in state["characters"].items()
+        ]
+        _write_table("ledger/characters.md", TABLE_SECTIONS["人物状态"]["title"], TABLE_SECTIONS["人物状态"]["headers"], rows)
+
+    if state["character_beliefs"]:
+        rows = [
+            [
+                name,
+                "；".join(b.get("knows", [])),
+                "；".join(b.get("unknowns", [])),
+                "；".join(b.get("misbeliefs", [])),
+                f"第 {b.get('updated_chapter', 0)} 章" if b.get("updated_chapter") else "",
+            ]
+            for name, b in state["character_beliefs"].items()
+        ]
+        _write_table("ledger/beliefs.md", TABLE_SECTIONS["人物信念"]["title"], TABLE_SECTIONS["人物信念"]["headers"], rows)
+
+    if state["resources"]:
+        rows = [
+            [
+                name,
+                r.get("holder", ""),
+                r.get("status", ""),
+                f"第 {r.get('source_chapter', 0)} 章" if r.get("source_chapter") else "",
+                r.get("last_change", ""),
+            ]
+            for name, r in state["resources"].items()
+        ]
+        _write_table("ledger/resources.md", TABLE_SECTIONS["关键资源"]["title"], TABLE_SECTIONS["关键资源"]["headers"], rows)
+
+    if state["open_commitments"]:
+        rows = [
+            [
+                fid,
+                f"第 {f.get('planted_chapter', 0)} 章" if f.get("planted_chapter") else "",
+                f.get("content", ""),
+                f"第 {f.get('due_chapter')} 章" if f.get("due_chapter") else "",
+                f.get("status", "待兑现"),
+                f.get("note", ""),
+            ]
+            for fid, f in state["open_commitments"].items()
+        ]
+        _write_table("ledger/foreshadowing.md", TABLE_SECTIONS["伏笔与承诺"]["title"], TABLE_SECTIONS["伏笔与承诺"]["headers"], rows)
+
+    return projected
+
+
+def _upsert_list_section(existing_text: str | None, key: str, chapter_label: str, lines: list[str]) -> str:
+    heading = f"### {chapter_label} — {key}"
+    dedup: list[str] = []
+    for ln in lines:
+        if ln not in dedup:
+            dedup.append(ln)
+    new_block = heading + "\n" + "\n".join(dedup) + "\n"
+    if not existing_text or not existing_text.strip():
+        return f"# {key}记录（ChapterFlow）\n\n{new_block}"
+    norm = existing_text.replace("\r\n", "\n").replace("\r", "\n")
+    pattern = re.compile(rf"(?ms)^{re.escape(heading)}\n.*?(?=^### |\Z)")
+    if pattern.search(norm):
+        return pattern.sub(new_block + "\n", norm, count=1).rstrip() + "\n"
+    return norm.rstrip() + "\n\n" + new_block
+
+
+def apply_memory_delta(project_dir: Path, delta_path: Path, confirm: bool) -> dict:
+    if not project_dir.exists() or not project_dir.is_dir():
+        raise FileNotFoundError(f"作品目录不存在: {project_dir}")
+    root = project_dir.resolve(strict=True)
+    if not is_within_root(root, delta_path):
+        raise PermissionError(f"拒绝读取项目外或符号链接 delta 文件: {delta_path}")
+
+    chapter_label, ch_no, buckets = parse_memory_delta(read_text_strict(delta_path))
+    state = load_story_state(root)
+    planned_updates = [{"section": k, "line_count": len(v)} for k, v in buckets.items()]
+    projected_files: list[str] = []
+
+    if confirm and buckets:
+        _apply_buckets_to_state(state, chapter_label, ch_no, buckets)
+        state_target = _safe_target_path(root, "state/story_state.json")
+        state_target.parent.mkdir(parents=True, exist_ok=True)
+        state_target.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        projected_files = project_state_to_ledgers(root, state)
+
+        for key, rel_target in LIST_SECTIONS.items():
+            if key in buckets:
+                target = _safe_target_path(root, rel_target)
+                existing = read_text_strict(target) if target.exists() else None
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(_upsert_list_section(existing, key, chapter_label, buckets[key]), encoding="utf-8")
+
+    return {
+        "project_dir": root.as_posix(),
+        "chapter": chapter_label,
+        "chapter_number": ch_no,
+        "confirmed": confirm,
+        "written": confirm and bool(buckets),
+        "state_file": "state/story_state.json" if (confirm and buckets) else None,
+        "projected_ledgers": projected_files,
+        "updates": planned_updates,
+    }
+
+
+def query_character_belief(project_dir: Path, character: str) -> dict:
+    root = project_dir.resolve(strict=True)
+    state = load_story_state(root)
+    belief = state.get("character_beliefs", {}).get(character)
+    char_info = state.get("characters", {}).get(character)
+    return {
+        "character": character,
+        "found": belief is not None,
+        "knows": belief.get("knows", []) if belief else [],
+        "unknowns": belief.get("unknowns", []) if belief else [],
+        "misbeliefs": belief.get("misbeliefs", []) if belief else [],
+        "updated_chapter": belief.get("updated_chapter") if belief else None,
+        "current_location": char_info.get("location") if char_info else None,
+    }
+
+
 def check_stale_ledgers(
     project_dir: Path,
     current_chapter: int,
     char_absent_threshold: int = 5,
     foreshadow_overdue_default: int = 8,
 ) -> dict:
-    """扫描 ledger/ 检查久未出场角色与逾期伏笔（只提醒不阻断）。"""
+    """优先基于 state/story_state.json 检查遗忘提醒（无状态文件时回退扫描 ledger/*.md），只提醒不阻断。"""
     if current_chapter <= 0:
         raise ValueError(f"chapter 必须 >= 1: {current_chapter}")
     root = project_dir.resolve(strict=True)
     reminders: list[dict] = []
+    state_path = root / "state" / "story_state.json"
 
-    # 1. 人物久未出场提醒
-    char_file = root / "ledger" / "characters.md"
-    if char_file.exists() and is_within_root(root, char_file):
-        for line in read_text_strict(char_file).splitlines():
-            if not line.strip().startswith("|") or re.match(r"^\|[\s\-:|]+\|$", line.strip()):
+    if state_path.exists() and is_within_root(root, state_path):
+        state = load_story_state(root)
+        for name, c in state.get("characters", {}).items():
+            last_ch = c.get("last_seen_chapter")
+            if isinstance(last_ch, int) and last_ch > 0 and (current_chapter - last_ch) >= char_absent_threshold:
+                reminders.append({
+                    "type": "CHARACTER_ABSENT",
+                    "blocking": False,
+                    "entity": name,
+                    "last_seen": last_ch,
+                    "gap_chapters": current_chapter - last_ch,
+                    "message": f"角色「{name}」已 {current_chapter - last_ch} 章未出场（上次：第 {last_ch} 章）",
+                })
+        for fid, f in state.get("open_commitments", {}).items():
+            status = str(f.get("status", "待兑现"))
+            if any(done in status for done in ("已兑现", "已回收", "已关闭", "废弃")):
                 continue
-            cols = [c.strip() for c in line.strip().strip("|").split("|")]
-            if len(cols) >= 5 and cols[0] not in ("角色", "姓名", "人物"):
-                last_ch = _extract_first_int(cols[4])
-                if last_ch is not None and (current_chapter - last_ch) >= char_absent_threshold:
-                    reminders.append({
-                        "type": "CHARACTER_ABSENT",
-                        "blocking": False,
-                        "entity": cols[0],
-                        "last_seen": last_ch,
-                        "gap_chapters": current_chapter - last_ch,
-                        "message": f"角色「{cols[0]}」已 {current_chapter - last_ch} 章未出场（上次：第 {last_ch} 章）",
-                    })
-
-    # 2. 伏笔逾期提醒
-    fore_file = root / "ledger" / "foreshadowing.md"
-    if fore_file.exists() and is_within_root(root, fore_file):
-        for line in read_text_strict(fore_file).splitlines():
-            if not line.strip().startswith("|") or re.match(r"^\|[\s\-:|]+\|$", line.strip()):
-                continue
-            cols = [c.strip() for c in line.strip().strip("|").split("|")]
-            if len(cols) >= 5 and cols[0] not in ("编号", "ID"):
-                status = cols[4]
-                if any(done in status for done in ("已兑现", "已回收", "已关闭", "废弃")):
+            planted = f.get("planted_chapter")
+            due = f.get("due_chapter")
+            content = str(f.get("content", ""))
+            if isinstance(due, int) and current_chapter > due:
+                reminders.append({
+                    "type": "FORESHADOWING_OVERDUE",
+                    "blocking": False,
+                    "id": fid,
+                    "due_chapter": due,
+                    "message": f"伏笔 {fid}（{content[:20]}）已超过预期兑现窗口（第 {due} 章）",
+                })
+            elif isinstance(planted, int) and (current_chapter - planted) >= foreshadow_overdue_default:
+                reminders.append({
+                    "type": "FORESHADOWING_STALLED",
+                    "blocking": False,
+                    "id": fid,
+                    "planted_chapter": planted,
+                    "message": f"伏笔 {fid}（{content[:20]}）已悬置 {current_chapter - planted} 章未推进",
+                })
+    else:
+        # 兼容未初始化 story_state.json 的旧项目：回退扫描 Markdown 台账（忽略 HTML 注释）
+        char_file = root / "ledger" / "characters.md"
+        if char_file.exists() and is_within_root(root, char_file):
+            for line in _strip_comments(read_text_strict(char_file)).splitlines():
+                s = line.strip()
+                if not s.startswith("|") or TABLE_SEP_RE.match(s):
                     continue
-                planted = _extract_first_int(cols[1])
-                due = _extract_first_int(cols[3]) if len(cols) >= 4 else None
-                if due is not None and current_chapter > due:
-                    reminders.append({
-                        "type": "FORESHADOWING_OVERDUE",
-                        "blocking": False,
-                        "id": cols[0],
-                        "due_chapter": due,
-                        "message": f"伏笔 {cols[0]}（{cols[2][:20]}）已超过预期兑现窗口（第 {due} 章）",
-                    })
-                elif planted is not None and (current_chapter - planted) >= foreshadow_overdue_default:
-                    reminders.append({
-                        "type": "FORESHADOWING_STALLED",
-                        "blocking": False,
-                        "id": cols[0],
-                        "planted_chapter": planted,
-                        "message": f"伏笔 {cols[0]}（{cols[2][:20]}）已悬置 {current_chapter - planted} 章未推进",
-                    })
+                cols = _split_md_row(s)
+                if len(cols) >= 5 and cols[0] and cols[0] not in HEADER_FIRST_CELLS:
+                    last_ch = _extract_first_int(cols[4])
+                    if last_ch is not None and (current_chapter - last_ch) >= char_absent_threshold:
+                        reminders.append({
+                            "type": "CHARACTER_ABSENT",
+                            "blocking": False,
+                            "entity": cols[0],
+                            "last_seen": last_ch,
+                            "gap_chapters": current_chapter - last_ch,
+                            "message": f"角色「{cols[0]}」已 {current_chapter - last_ch} 章未出场（上次：第 {last_ch} 章）",
+                        })
+        fore_file = root / "ledger" / "foreshadowing.md"
+        if fore_file.exists() and is_within_root(root, fore_file):
+            for line in _strip_comments(read_text_strict(fore_file)).splitlines():
+                s = line.strip()
+                if not s.startswith("|") or TABLE_SEP_RE.match(s):
+                    continue
+                cols = _split_md_row(s)
+                if len(cols) >= 5 and cols[0] and cols[0] not in HEADER_FIRST_CELLS:
+                    if any(done in cols[4] for done in ("已兑现", "已回收", "已关闭", "废弃")):
+                        continue
+                    planted = _extract_first_int(cols[1])
+                    due = _extract_first_int(cols[3])
+                    if due is not None and current_chapter > due:
+                        reminders.append({
+                            "type": "FORESHADOWING_OVERDUE",
+                            "blocking": False,
+                            "id": cols[0],
+                            "due_chapter": due,
+                            "message": f"伏笔 {cols[0]}（{cols[2][:20]}）已超过预期兑现窗口（第 {due} 章）",
+                        })
+                    elif planted is not None and (current_chapter - planted) >= foreshadow_overdue_default:
+                        reminders.append({
+                            "type": "FORESHADOWING_STALLED",
+                            "blocking": False,
+                            "id": cols[0],
+                            "planted_chapter": planted,
+                            "message": f"伏笔 {cols[0]}（{cols[2][:20]}）已悬置 {current_chapter - planted} 章未推进",
+                        })
 
     return {
         "project_dir": root.as_posix(),
         "current_chapter": current_chapter,
+        "source": "state/story_state.json" if state_path.exists() else "ledger/*.md",
         "blocking": False,
         "reminder_count": len(reminders),
         "reminders": reminders,
@@ -212,16 +529,25 @@ def check_stale_ledgers(
 
 def main(argv: list[str] | None = None) -> int:
     _configure_utf8()
-    parser = argparse.ArgumentParser(description="ChapterFlow v0.4.0 记忆增量合并与台账遗忘提醒")
+    parser = argparse.ArgumentParser(description="ChapterFlow v0.5.0 结构化状态入账、台账投影与遗忘提醒")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_apply = sub.add_parser("apply", help="将作者确认后的 memory-delta.md 合并到 memory/ 与 ledger/")
+    p_apply = sub.add_parser("apply", help="确认后写入 state/story_state.json 并投影更新 ledger/*.md")
     p_apply.add_argument("project_dir", help="作品根目录")
     p_apply.add_argument("delta_file", help="项目内 memory-delta.md 路径")
     p_apply.add_argument("--confirm", action="store_true", help="显式确认写入（不传则仅 dry-run 预览）")
     p_apply.add_argument("--json", action="store_true", help="输出 JSON")
 
-    p_chk = sub.add_parser("check-stale", help="检查台账遗忘提醒（只提醒不阻断）")
+    p_proj = sub.add_parser("project", help="从 state/story_state.json 重新投影生成 ledger/*.md 视图")
+    p_proj.add_argument("project_dir", help="作品根目录")
+    p_proj.add_argument("--json", action="store_true", help="输出 JSON")
+
+    p_qb = sub.add_parser("query-belief", help="查询某角色此刻知道什么/不知道什么")
+    p_qb.add_argument("project_dir", help="作品根目录")
+    p_qb.add_argument("--character", required=True, help="人物名称")
+    p_qb.add_argument("--json", action="store_true", help="输出 JSON")
+
+    p_chk = sub.add_parser("check-stale", help="检查遗忘提醒（只提醒不阻断）")
     p_chk.add_argument("project_dir", help="作品根目录")
     p_chk.add_argument("--chapter", type=int, required=True, help="当前章号")
     p_chk.add_argument("--char-gap", type=int, default=5, help="角色久未出场提醒阈值（默认 5 章）")
@@ -232,6 +558,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == "apply":
             res = apply_memory_delta(Path(args.project_dir), Path(args.delta_file), confirm=args.confirm)
+        elif args.cmd == "project":
+            root = Path(args.project_dir).resolve(strict=True)
+            state = load_story_state(root)
+            res = {"projected_ledgers": project_state_to_ledgers(root, state)}
+        elif args.cmd == "query-belief":
+            res = query_character_belief(Path(args.project_dir), args.character)
         else:
             res = check_stale_ledgers(
                 Path(args.project_dir),
@@ -249,10 +581,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[IO_ERROR] {exc}", file=sys.stderr)
         return 3
 
-    if args.json:
-        print(json.dumps(res, ensure_ascii=False, indent=2))
-    else:
-        print(json.dumps(res, ensure_ascii=False, indent=2))
+    print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0
 
 

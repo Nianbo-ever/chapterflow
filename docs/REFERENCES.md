@@ -1,0 +1,14 @@
+# 参考来源与独立实现登记表（References）
+
+> **仿造铁律声明**：本仓库对所有开源参考项目**仅学习其工程机制、流程切分与字段设计思想**；全部代码、Prompt、模板、题材/平台包、规则与例句均由 ChapterFlow 独立原创编写，**未复制任何来源代码、提示词原文、模板原文或第三方小说文本**。
+
+| 编号 | 参考仓库 | 所学机制（抽象层面） | ChapterFlow v0.5.0 的独立实现 | 与参考来源的核心差异 |
+|---|---|---|---|---|
+| **R-01** | [zenstory-ai/oh-story](https://github.com/zenstory-ai/oh-story) | 开书前扫榜与选题前置决策思路；按平台/流派分层的风味包组织结构 | 新增轻量三件套 `market/`（`rank-snapshot.md` / `genre-trend.md` / `topic-decision.md`）接入 `modes/conceive.md`；`packs/` 新增番茄/起点/晋江三份平台包（统一五段结构 + 原创微例句） | 零网页看板与爬虫依赖，纯 Markdown 轻量表直接导出 `book-card.md` 卖点；只做 3 份主流平台校准包与 6 份深度题材卡自由组合，不平铺数十份套路包 |
+| **R-02** | [PenglongHuang/chinese-novelist-skill](https://github.com/PenglongHuang/chinese-novelist-skill) | 新书渐进式分层问答冷启动；跨项目复用的作者偏好记忆思想 | 新增 `templates/author-profile.md` 跨项目偏好档案；在 `modes/conceive.md` 新增三层冷启动问答（商业锚点 → 博弈引擎 → 声音基调），自动跳过已存偏好并落盘 `book-card.md` 与 `character-card.md` | 问答全部围绕商业连载的「筹码-代价-核心循环-语言指纹」原创设计，不依赖 Node 本地工作台 |
+| **R-03** | [KKKKhazix/human-writing](https://github.com/KKKKhazix/human-writing) | 从单一敏感词表升级到句式/结构招式检测的去 AI 味思路 | 扩充 `scripts/lint_prose.py`，新增三类原创结构招式软警告（`SYNONYM_TRIAD` 同义三层复述、`OFFICIALESE_DIALECTIC` 公文翻案辩证腔、`EMOTION_TELLING` 情绪总结贴标签），与硬失败及删除比例保护合并报告 | 专注中文商业网文场景，全部采用零依赖轻量规则且严格归为非阻断软警告，绝不替作者决定文体 |
+| **R-04** | [lingfengQAQ/webnovel-writer](https://github.com/lingfengQAQ/webnovel-writer) | 章节过审后经确认沉淀为单一事实源，下章从状态生成上下文防漂移的入账思想 | 升级 `scripts/merge_memory.py` 引入 `<PROJECT_DIR>/state/story_state.json` 单一事实源（四层：世界事实、人物状态、人物信念、开放承诺 + 资源），经 `--confirm` 入账并自动投影生成 `ledger/*.md` 视图 | 零外部数据库依赖，单文件 JSON + 确定性 Markdown 投影，并显式单列「人物信念层（knows/unknowns/misbeliefs）」直接服务信息边界硬限制 |
+| **R-05** | [wordflowlab/novel-writer-skills](https://github.com/wordflowlab/novel-writer-skills) | 伏笔追踪与质量底线阈值检查的规格化管理思想 | 在 `state/story_state.json` 与 `merge_memory.py check-stale` 中为人物久未出场、伏笔逾期/停滞提供可配置阈值提醒，并与 `ledger/` 模板解耦（注释隔离示例行） | 坚持「只提醒不阻断（`blocking: false`）」，不强制锁死作者的节奏与收束时机 |
+| **R-06** | [Tomsawyerhu/Chinese-WebNovel-Skill](https://github.com/Tomsawyerhu/Chinese-WebNovel-Skill) | 按当前章节需求动态检索结构范例并与专项模块组装上下文的流程思想 | 新增 `scripts/pattern_index.py`（零依赖 BM25）与 `scripts/assemble_pack.py`（复用防未来泄漏采集 + 状态投影 + BM25 检索模式卡 + MMR 选作者自有锚段 + 6000 字硬预算裁剪与包头来源标注） | 不附带第三方小说语料库，全部基于留出验证过的抽象模式卡与作者自有锚段组装，并内置 `review.md`/`mistake-log.md` 硬隔离防线 |
+| **R-07** | [ximencuisu/ximen-aimazi](https://github.com/ximencuisu/ximen-aimazi) | 关键创作节点必须人类拍板与流程阶段门控拦截的工程化思想 | 新增 `scripts/gate_check.py` 与 `.chapterflow/state.json`，强制校验三道闸（场景卡确认 → 执笔；审稿 PASS → 生成 delta；delta 确认 → 合并入账），跳步返回 `exit 4` 阻断 | 仅锁三处不可逆流程边界，不叠加词频配额硬锁或强制量化打分门禁，保持「少限制、多描述」哲学 |
+| **R-08** | [skyfiredao/dreampowers](https://github.com/skyfiredao/dreampowers) | 新概念渐进释放防设定倾倒思想；独立冷读读者视角三维度（翻页欲/认知负荷/共情）预检机制 | 升级 `cards/concept-budget.md`（先后果后命名、日常折算与多组原创正反例）与 `cards/reader-test.md`（独立冷读代理操作规程：仅喂正文+极简前情，输出四栏带原句定位报告） | 不采用零容忍机械扣分铁律，保持与 ChapterFlow 其余能力卡一致的四段式正向描述结构 |

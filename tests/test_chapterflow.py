@@ -18,6 +18,14 @@ COLLECT_CTX = SCRIPTS / "collect_context.py"
 LINT_PROSE = SCRIPTS / "lint_prose.py"
 STYLE_FP = SCRIPTS / "style_fingerprint.py"
 MERGE_MEM = SCRIPTS / "merge_memory.py"
+DISTILL_EXT = SCRIPTS / "distill_extract.py"
+DISTILL_AGG = SCRIPTS / "distill_aggregate.py"
+PATTERN_IDX = SCRIPTS / "pattern_index.py"
+DISTILL_VAL = SCRIPTS / "distill_validate.py"
+ASSEMBLE_PACK = SCRIPTS / "assemble_pack.py"
+FEEDBACK_LOOP = SCRIPTS / "feedback_loop.py"
+GATE_CHECK = SCRIPTS / "gate_check.py"
+EVAL_RUN = SCRIPTS / "eval_run.py"
 
 
 def run_py(script: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -35,7 +43,7 @@ class TestChapterFlowStructure(unittest.TestCase):
         lines = skill_md.splitlines()
         self.assertLess(len(lines), 100, f"SKILL.md 过长: {len(lines)} 行")
         # 商业指标与兜底声明
-        for token in ("点开率", "完读率", "追读率", "humanizer-zh", "兜底"):
+        for token in ("点开率", "完读率", "追读率", "humanizer-zh", "兜底", "不因泛泛提到小说"):
             self.assertIn(token, skill_md)
 
         # 执笔上下文严格隔离：严禁加载 review.md 与 mistake-log.md
@@ -262,7 +270,7 @@ class TestLintFingerprintAndMergeV04(unittest.TestCase):
             self.assertIn("EXCESSIVE_DELETION", codes)
             self.assertIn("WHOLE_PARAGRAPH_DROPPED", codes)
 
-    def test_11_style_fingerprint_extract_compare_and_diff_feedback(self) -> None:
+    def test_11_style_fingerprint_distribution_and_band_check(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             s1 = Path(td) / "s1.md"
             s2 = Path(td) / "s2.md"
@@ -271,64 +279,301 @@ class TestLintFingerprintAndMergeV04(unittest.TestCase):
 
             r_ext = run_py(STYLE_FP, "extract", str(s1), str(s2), "--avoid", "空气仿佛凝固", "--json")
             self.assertEqual(r_ext.returncode, 0, r_ext.stderr)
+            fp_data = json.loads(r_ext.stdout)
+            self.assertEqual(fp_data["schema"], "chapterflow.style_fingerprint.v2")
+            self.assertNotIn("top_lexical_habits", fp_data)
+            self.assertIn("distributions", fp_data)
+            self.assertIn("rhythm_bands", fp_data)
             fp_path = Path(td) / "fp.json"
             fp_path.write_text(r_ext.stdout, encoding="utf-8")
 
+            # 同风格新章落在区间内 -> 无漂移提醒
+            in_band = Path(td) / "in_band.md"
+            in_band.write_text("“站住。”他拉开门栓。风雪扑脸。\n\n“别动。”脚步停住。手电照向门缝。\n", encoding="utf-8")
+            r_in = run_py(STYLE_FP, "compare", str(fp_path), str(in_band), "--json")
+            self.assertEqual(r_in.returncode, 0, r_in.stderr)
+            self.assertEqual(json.loads(r_in.stdout)["drift_notices"], [])
+
+            # 极端偏离新章落在区间外 -> 发出提醒
             new_ch = Path(td) / "new.md"
             new_ch.write_text("空气仿佛凝固了，这是一段极长且完全没有对话的叙述段落" + ("描写" * 40) + "。\n", encoding="utf-8")
             r_cmp = run_py(STYLE_FP, "compare", str(fp_path), str(new_ch), "--json")
             self.assertEqual(r_cmp.returncode, 0, r_cmp.stderr)
             cmp_data = json.loads(r_cmp.stdout)
             self.assertIn("空气仿佛凝固", cmp_data["avoid_hits"])
-            self.assertTrue(len(cmp_data["drift_notices"]) >= 1)
+            self.assertTrue(len(cmp_data["out_of_band"]) >= 1)
 
             r_diff = run_py(STYLE_FP, "diff-feedback", str(new_ch), str(s1), "--json")
             self.assertEqual(r_diff.returncode, 0, r_diff.stderr)
-            self.assertIn("word_delta", json.loads(r_diff.stdout))
+            self.assertIn("change_ratio", json.loads(r_diff.stdout))
 
-    def test_12_merge_memory_dry_run_confirm_and_stale_reminders(self) -> None:
+    def test_12_merge_memory_template_e2e_idempotent_and_no_false_stale(self) -> None:
+        # 1. 直接对仓库 ledger/ 空模板运行 check-stale，示例行在注释内不触发假提醒
+        r_tpl_stale = run_py(MERGE_MEM, "check-stale", str(SKILL_ROOT), "--chapter", "20", "--json")
+        self.assertEqual(r_tpl_stale.returncode, 0, r_tpl_stale.stderr)
+        self.assertEqual(json.loads(r_tpl_stale.stdout)["reminder_count"], 0)
+
+        # 2. 基于 templates/memory-delta.md 原格式填写真实数据，走通 模板 -> 合并 -> 重复合并幂等 -> check-stale
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             (root / "drafts").mkdir()
-            (root / "ledger").mkdir()
-            delta = root / "drafts" / "ch05_delta.md"
-            delta.write_text(
-                "- **对应章节**：第 5 章\n\n"
-                "## 不可逆事件\n- 陆远拆掉了 B 区应急阀门。\n\n"
-                "## 关键资源\n- 防爆手电电量降至 20%。\n",
-                encoding="utf-8",
+            tpl_text = (SKILL_ROOT / "templates" / "memory-delta.md").read_text(encoding="utf-8")
+            filled = (
+                tpl_text.replace("第 X 章", "第 2 章")
+                .replace(
+                    "## 人物状态\n| 人物 | 当前位置 | 伤势/穿戴/状态 | 关系与认知变化 | 最近出场章 | 备注 |\n|---|---|---|---|---|---|",
+                    "## 人物状态\n| 人物 | 当前位置 | 伤势/穿戴/状态 | 关系与认知变化 | 最近出场章 | 备注 |\n|---|---|---|---|---|---|\n| 老陈 | 配电间 | 右手擦伤 | 已知物业藏油 | 第 2 章 | |",
+                )
+                .replace(
+                    "## 伏笔与承诺\n| 编号 | 埋设章 | 伏笔/读者承诺内容 | 预期兑现窗口 | 状态 | 备注/实际兑现章 |\n|---|---|---|---|---|---|",
+                    "## 伏笔与承诺\n| 编号 | 埋设章 | 伏笔/读者承诺内容 | 预期兑现窗口 | 状态 | 备注/实际兑现章 |\n|---|---|---|---|---|---|\n| F-01 | 第 2 章 | 信箱牛皮纸袋 | 第 5 章 | 待兑现 | |",
+                )
+                .replace(
+                    "## 不可逆事件\n- （填写 2–3 句已发生且不可逆的世界事实，不写感想）",
+                    "## 不可逆事件\n- 陆远拆掉了 B 区应急阀门。",
+                )
             )
+            delta = root / "drafts" / "ch02_delta.md"
+            delta.write_text(filled, encoding="utf-8")
+
             # 无 --confirm 仅预览，不写入
             r_dry = run_py(MERGE_MEM, "apply", str(root), str(delta), "--json")
             self.assertEqual(r_dry.returncode, 0, r_dry.stderr)
-            self.assertFalse(json.loads(r_dry.stdout)["written"])
-            self.assertFalse((root / "memory" / "timeline.md").exists())
+            dry_data = json.loads(r_dry.stdout)
+            self.assertEqual(dry_data["chapter"], "第 2 章")
+            self.assertFalse(dry_data["written"])
+            self.assertFalse((root / "ledger" / "characters.md").exists())
 
-            # 带 --confirm 才安全写入
-            r_ok = run_py(MERGE_MEM, "apply", str(root), str(delta), "--confirm", "--json")
-            self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
-            self.assertTrue(json.loads(r_ok.stdout)["written"])
-            self.assertIn("应急阀门", (root / "memory" / "timeline.md").read_text(encoding="utf-8"))
-            self.assertIn("20%", (root / "ledger" / "resources.md").read_text(encoding="utf-8"))
+            # 连续合并两次，校验幂等无重复行
+            r_ok1 = run_py(MERGE_MEM, "apply", str(root), str(delta), "--confirm", "--json")
+            r_ok2 = run_py(MERGE_MEM, "apply", str(root), str(delta), "--confirm", "--json")
+            self.assertEqual(r_ok1.returncode, 0, r_ok1.stderr)
+            self.assertEqual(r_ok2.returncode, 0, r_ok2.stderr)
 
-            # 遗忘提醒：只提醒不阻断（exit 0，blocking=False）
-            (root / "ledger" / "characters.md").write_text(
-                "| 人物 | 当前位置 | 状态 | 关系 | 最近出场章 |\n"
-                "| --- | --- | --- | --- | --- |\n"
-                "| 老陈 | 配电间 | 正常 | 盟友 | 第 1 章 |\n",
-                encoding="utf-8",
-            )
-            (root / "ledger" / "foreshadowing.md").write_text(
-                "| 编号 | 埋设章 | 内容 | 预期兑现窗口 | 状态 |\n"
-                "| --- | --- | --- | --- | --- |\n"
-                "| F-01 | 第 1 章 | 牛皮纸袋秘密 | 第 4 章 | 待兑现 |\n",
-                encoding="utf-8",
-            )
-            r_stale = run_py(MERGE_MEM, "check-stale", str(root), "--chapter", "7", "--json")
+            chars_text = (root / "ledger" / "characters.md").read_text(encoding="utf-8")
+            fore_text = (root / "ledger" / "foreshadowing.md").read_text(encoding="utf-8")
+            tl_text = (root / "memory" / "timeline.md").read_text(encoding="utf-8")
+            self.assertEqual(chars_text.count("| 老陈 |"), 1, f"重复合并产生重复行:\n{chars_text}")
+            self.assertEqual(fore_text.count("| F-01 |"), 1, f"重复合并产生重复行:\n{fore_text}")
+            self.assertEqual(tl_text.count("### 第 2 章 — 不可逆事件"), 1, f"重复合并产生重复区块:\n{tl_text}")
+
+            # 合并后的台账能被 check-stale 扫到真实人物与伏笔提醒
+            r_stale = run_py(MERGE_MEM, "check-stale", str(root), "--chapter", "8", "--json")
             self.assertEqual(r_stale.returncode, 0, r_stale.stderr)
             stale = json.loads(r_stale.stdout)
             self.assertFalse(stale["blocking"])
             self.assertEqual(stale["reminder_count"], 2)
+
+    def test_14_lint_structural_patterns_and_eval_zero_false_positive(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            bad = Path(td) / "bad.md"
+            bad.write_text(
+                "这不是一场普通的交易，而是一场生死博弈。他感到一阵莫名的恐惧，冰冷的空气、漆黑的走廊、沉默的铁门压得他喘不过气。\n",
+                encoding="utf-8",
+            )
+            r = run_py(LINT_PROSE, str(bad), "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            d = json.loads(r.stdout)
+            codes = {w["code"] for w in d["soft_warnings"]}
+            self.assertTrue({"SYNONYM_TRIAD", "OFFICIALESE_DIALECTIC", "EMOTION_TELLING"}.issubset(codes))
+
+        for sc in sorted((SKILL_ROOT / "eval" / "scenarios").glob("*.md")):
+            r_ok = run_py(LINT_PROSE, str(sc), "--json")
+            self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
+            hits = json.loads(r_ok.stdout)["metrics"]["structural_hits"]
+            self.assertEqual(sum(hits.values()), 0, f"{sc.name} 正常文本误报结构招式: {hits}")
+
+    def test_15_structured_state_3_chapters_belief_and_unconfirmed_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "drafts").mkdir()
+            d1 = root / "drafts" / "d1.md"
+            d1.write_text(
+                "- **对应章节**：第 1 章\n\n## 不可逆事件\n- 整栋楼断电。\n\n"
+                "## 人物状态\n| 人物 | 当前位置 | 伤势/穿戴/状态 | 关系与认知变化 | 最近出场章 | 备注 |\n|---|---|---|---|---|---|\n| 陆远 | 702 | 正常 | 戒备 | 第 1 章 | |\n\n"
+                "## 人物信念\n| 人物 | 已知事实 | 未知/盲区 | 误判（可选） |\n|---|---|---|---|\n| 陆远 | 暖气管有敲击码 | 纸条来源 | |\n\n"
+                "## 伏笔与承诺\n| 编号 | 埋设章 | 伏笔/读者承诺内容 | 预期兑现窗口 | 状态 | 备注/实际兑现章 |\n|---|---|---|---|---|---|\n| F-01 | 第 1 章 | 纸条来源 | 第 4 章 | 待兑现 | |\n",
+                encoding="utf-8",
+            )
+            # 未确认不得写入 story_state.json
+            run_py(MERGE_MEM, "apply", str(root), str(d1))
+            self.assertFalse((root / "state" / "story_state.json").exists())
+
+            # 连续 3 章确认入账
+            self.assertEqual(run_py(MERGE_MEM, "apply", str(root), str(d1), "--confirm").returncode, 0)
+            d2 = root / "drafts" / "d2.md"
+            d2.write_text(
+                "- **对应章节**：第 2 章\n\n## 不可逆事件\n- 地下车库换药。\n\n"
+                "## 人物信念\n| 人物 | 已知事实 | 未知/盲区 | 误判（可选） |\n|---|---|---|---|\n| 陆远 | 纸条来源 | 军区巡逻时间 | |\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(run_py(MERGE_MEM, "apply", str(root), str(d2), "--confirm").returncode, 0)
+            d3 = root / "drafts" / "d3.md"
+            d3.write_text(
+                "- **对应章节**：第 3 章\n\n## 不可逆事件\n- 冷库反杀夺对讲机。\n\n"
+                "## 关键资源\n| 资源/道具 | 持有人/位置 | 当前余量与状态 | 来源章 | 最近变更记录 |\n|---|---|---|---|---|\n| 对讲机 | 陆远 | 40% | 第 3 章 | 缴获 |\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(run_py(MERGE_MEM, "apply", str(root), str(d3), "--confirm").returncode, 0)
+
+            st = json.loads((root / "state" / "story_state.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(st["world_facts"]), 3)
+            for name in ("characters.md", "beliefs.md", "foreshadowing.md", "resources.md"):
+                self.assertTrue((root / "ledger" / name).exists())
+
+            qb = json.loads(run_py(MERGE_MEM, "query-belief", str(root), "--character", "陆远").stdout)
+            self.assertIn("纸条来源", qb["knows"])
+            self.assertNotIn("纸条来源", qb["unknowns"])
+            self.assertIn("军区巡逻时间", qb["unknowns"])
+
+    def test_16_distill_pipeline_extract_aggregate_gate_bm25_holdout(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            recs = [
+                {
+                    "book_id": "b1",
+                    "chapter": i,
+                    "positioning": "兑现" if i % 2 == 0 else "喘息",
+                    "opening_hook_type": "anomaly_hook",
+                    "cliffhanger_hook_type": "reversal_hook" if i % 2 == 0 else "none",
+                    "emotion_intensity": 4 if i % 2 == 0 else 2,
+                    "has_payoff": (i % 2 == 0),
+                    "info_revealed": ["线索"],
+                    "new_questions": ["新问"],
+                    "character_state_changes": ["状态"],
+                    "pattern_mechanism": {
+                        "name": "筹码亮牌打脸" if i % 2 == 0 else "日常喘息盘点",
+                        "trigger_condition": "对手当众施压" if i % 2 == 0 else "高潮后回屋",
+                        "action_sequence": ["先让对手亮完牌", "再用已有物证当场反杀打脸"] if i % 2 == 0 else ["先清点物资", "再引出新疑点"],
+                        "emotion_effect": "解气" if i % 2 == 0 else "松弛",
+                    },
+                }
+                for i in range(1, 11)
+            ]
+            j10 = root / "ten.jsonl"
+            j10.write_text("\n".join(json.dumps(x, ensure_ascii=False) for x in recs) + "\n", encoding="utf-8")
+            self.assertEqual(run_py(DISTILL_EXT, "validate", str(j10)).returncode, 0)
+
+            agg = json.loads(run_py(DISTILL_AGG, "aggregate", str(j10), "--out-dir", str(root / "distill")).stdout)
+            self.assertEqual(agg["chapter_count"], 10)
+            self.assertEqual(agg["active_patterns"], 2)
+
+            bad_card = root / "bad.json"
+            bad_card.write_text(json.dumps({
+                "id": "BAD", "title": "空卡", "trigger_condition": "任意",
+                "action_sequence": ["节奏紧凑", "张力十足"], "emotion_effect": "震撼",
+                "positioning": "兑现", "confidence": "low", "frequency": 1, "evidence_chapters": [1], "evidence_books": ["b1"],
+            }, ensure_ascii=False), encoding="utf-8")
+            self.assertEqual(run_py(DISTILL_AGG, "validate-card", str(bad_card)).returncode, 1)
+
+            hit = json.loads(run_py(PATTERN_IDX, "search", str(root / "distill" / "patterns"), "--query", "兑现 打脸").stdout)
+            miss = json.loads(run_py(PATTERN_IDX, "search", str(root / "distill" / "patterns"), "--query", "火箭发射外太空").stdout)
+            self.assertEqual(hit["hit_count"], 1)
+            self.assertEqual(miss["hit_count"], 0)
+
+            holdout = root / "holdout.jsonl"
+            hrecs = [dict(recs[1], chapter=11), dict(recs[3], chapter=12), dict(recs[0], chapter=13), dict(recs[2], chapter=14)]
+            holdout.write_text("\n".join(json.dumps(x, ensure_ascii=False) for x in hrecs) + "\n", encoding="utf-8")
+            hv = json.loads(run_py(DISTILL_VAL, str(root / "distill" / "patterns"), str(holdout), "--demote").stdout)
+            self.assertGreater(hv["overall_hit_rate"], hv["overall_random_baseline"])
+            self.assertEqual(len(hv["demoted_cards"]), 1)
+
+    def test_17_assemble_pack_budget_trim_and_isolation(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "chapters").mkdir()
+            (root / "chapters" / "ch01.md").write_text("前文" * 300 + "TAIL_ANCHOR_888", encoding="utf-8")
+            sc = root / "sc02.md"
+            sc.write_text("# 场景卡\n定位：兑现\n内容：反杀打脸。", encoding="utf-8")
+            huge = root / "huge.md"
+            huge.write_text("题材内容" * 800, encoding="utf-8")
+            out_p = root / "pack.md"
+            r = run_py(ASSEMBLE_PACK, str(root), "--chapter", "2", "--scene-card", str(sc), "--pack", str(huge), "--out", str(out_p), "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            d = json.loads(r.stdout)
+            self.assertLessEqual(d["char_count"], 6000)
+            self.assertIn("TAIL_ANCHOR_888", out_p.read_text(encoding="utf-8"))
+            self.assertTrue(any("genre_pack" in x for x in d["trim_log"]))
+            self.assertEqual(
+                run_py(ASSEMBLE_PACK, str(root), "--chapter", "2", "--scene-card", str(sc), "--pack", str(SKILL_ROOT / "craft" / "mistake-log.md")).returncode,
+                4,
+            )
+
+    def test_18_feedback_loop_and_hard_gates(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "drafts").mkdir()
+            (root / "chapters").mkdir()
+            d1, e1 = root / "drafts" / "c1.md", root / "chapters" / "c1.md"
+            d1.write_text("林川推开防盗门，冷风灌进来，他握紧了扳手。", encoding="utf-8")
+            e1.write_text("林川推开防盗门，冷风灌进来，他攥紧了扳手。", encoding="utf-8")
+            r1 = json.loads(run_py(FEEDBACK_LOOP, "record", str(root), "--chapter", "1", "--draft", str(d1), "--edited", str(e1)).stdout)
+            self.assertFalse(r1["triggered"])
+
+            d2, e2 = root / "drafts" / "c2.md", root / "chapters" / "c2.md"
+            d2.write_text("空气仿佛凝固，他无比绝望。", encoding="utf-8")
+            e2.write_text("忙音在耳边响着，他把欠条折平推回桌边，反手锁死铁门。", encoding="utf-8")
+            r2 = json.loads(run_py(FEEDBACK_LOOP, "record", str(root), "--chapter", "2", "--draft", str(d2), "--edited", str(e2)).stdout)
+            self.assertTrue(r2["triggered"])
+            # 未确认不改风格卡
+            run_py(FEEDBACK_LOOP, "apply", str(root), str(root / r2["draft_file"]))
+            self.assertFalse((root / "distill" / "author" / "style-card.md").exists())
+            run_py(FEEDBACK_LOOP, "apply", str(root), str(root / r2["draft_file"]), "--confirm")
+            self.assertIn("v2", (root / "distill" / "author" / "style-card.md").read_text(encoding="utf-8"))
+
+            # 三处硬门控跳步全部阻断 (exit 4)，正常路径放行 (exit 0)
+            self.assertEqual(run_py(GATE_CHECK, "check", str(root), "--chapter", "1", "--stage", "write").returncode, 4)
+            run_py(GATE_CHECK, "mark", str(root), "--chapter", "1", "--event", "scene-confirmed")
+            self.assertEqual(run_py(GATE_CHECK, "check", str(root), "--chapter", "1", "--stage", "write").returncode, 0)
+            self.assertEqual(run_py(GATE_CHECK, "check", str(root), "--chapter", "1", "--stage", "delta").returncode, 4)
+            run_py(GATE_CHECK, "mark", str(root), "--chapter", "1", "--event", "review-pass")
+            self.assertEqual(run_py(GATE_CHECK, "check", str(root), "--chapter", "1", "--stage", "delta").returncode, 0)
+            self.assertEqual(run_py(GATE_CHECK, "check", str(root), "--chapter", "1", "--stage", "merge").returncode, 4)
+            run_py(GATE_CHECK, "mark", str(root), "--chapter", "1", "--event", "delta-confirmed")
+            self.assertEqual(run_py(GATE_CHECK, "check", str(root), "--chapter", "1", "--stage", "merge").returncode, 0)
+
+    def test_19_eval_run_blind_packs_and_references_coverage(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            out_dir = root / "eval_out"
+            r = run_py(
+                EVAL_RUN, "prepare", str(root),
+                "--scenario-file", str(SKILL_ROOT / "eval" / "scenarios" / "apocalypse.md"),
+                "--pack", str(SKILL_ROOT / "packs" / "apocalypse-survival.md"),
+                "--out-dir", str(out_dir),
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            d = json.loads(r.stdout)
+            self.assertEqual(d["total_blind_packs"], 9)
+            # 盲化包体内不得泄露 Group A/B/C
+            for bp in (out_dir / "blind_packs").glob("*.md"):
+                txt = bp.read_text(encoding="utf-8")
+                self.assertNotIn("Group A", txt)
+                self.assertNotIn("Group B", txt)
+                self.assertNotIn("Group C", txt)
+
+            # 客观评分表主观分留空 TBD
+            drafts_dir = out_dir / "mock_drafts"
+            drafts_dir.mkdir()
+            (drafts_dir / "blind_01.md").write_text("他推开铁门，手电光扫过结霜的水管。\n", encoding="utf-8")
+            sc_out = out_dir / "metrics.md"
+            r_sc = run_py(EVAL_RUN, "score", str(drafts_dir), "--out", str(sc_out))
+            self.assertEqual(r_sc.returncode, 0, r_sc.stderr)
+            self.assertIn("| TBD | TBD | TBD | TBD |", sc_out.read_text(encoding="utf-8"))
+
+        # docs/REFERENCES.md 必须登记全部 8 个参考仓库
+        ref_txt = (SKILL_ROOT / "docs" / "REFERENCES.md").read_text(encoding="utf-8")
+        for repo in (
+            "zenstory-ai/oh-story",
+            "PenglongHuang/chinese-novelist-skill",
+            "KKKKhazix/human-writing",
+            "lingfengQAQ/webnovel-writer",
+            "wordflowlab/novel-writer-skills",
+            "Tomsawyerhu/Chinese-WebNovel-Skill",
+            "ximencuisu/ximen-aimazi",
+            "skyfiredao/dreampowers",
+        ):
+            self.assertIn(repo, ref_txt, f"REFERENCES.md 缺少来源: {repo}")
 
     def test_13_readme_metrics_match_reality(self) -> None:
         readme = (SKILL_ROOT / "README.md").read_text(encoding="utf-8")
