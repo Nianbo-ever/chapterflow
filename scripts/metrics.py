@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
-"""ChapterFlow v0.6.3 — 客观文本指标与多稿重叠率评测脚本（零外部依赖）。
+"""ChapterFlow v0.6.4 — 客观文本指标与多稿重叠率评测脚本（零外部依赖）。
 
-计算指标：
-  - 单文件：纯字数、段均字数、对话占比、Distinct-2、Distinct-3、4-gram 重复率
-  - 多文件：两两 4-gram Jaccard 重叠率
+统一计算口径（METRICS_SPEC，所有历史基线与新稿必须对齐同一口径）：
+  1. 字数口径（pure_words）：不含标点与空白；先剥离合法 YAML frontmatter、Markdown 标题/代码块/URL/图片，
+     再按完整 CJK 表意字符数 + 连续英文数字词数统计（与 count_words.py 完全同源）。
+  2. 段落切分（paragraph_count / avg_words_per_paragraph）：规范化 \\r\\n -> \\n 后按一个或多个空行
+     （\\n\\s*\\n+）切分语义段，段内单换行折叠为空格；段均字数 = pure_words / paragraph_count（保留 1 位小数）。
+  3. n-gram 字符集（Distinct-2 / Distinct-3 / 4-gram 重复率 / 两两重叠率）：对剥离后的正文提取
+     [\\u4e00-\\u9fffA-Za-z0-9] 连续字符流（不含标点、空白与 Markdown 符号）构造滑动字符 n-gram；
+     Distinct-N = len(set(gN)) / len(gN)（保留 3 位小数）；
+     4-gram 重复率 = (len(g4) - len(set(g4))) / len(g4)（百分比保留 2 位小数）；
+     两两重叠率 = |set(g4_A) & set(g4_B)| / |set(g4_A) | set(g4_B)|（Jaccard 交并比，保留 4 位小数）。
 
 Exit codes:
   0 OK | 2 BAD_ARGS | 3 IO_ERROR
@@ -22,6 +29,16 @@ from count_words import count_segment_words, read_text_strict, split_semantic_pa
 
 DIALOGUE_RE = re.compile(r"“[^”]*”|「[^」]*」")
 TOKEN_CHAR_RE = re.compile(r"[\u4e00-\u9fffA-Za-z0-9]")
+
+METRICS_SPEC = {
+    "version": "chapterflow.metrics.v1",
+    "word_count": "exclude_punctuation_and_whitespace; strip frontmatter/markdown/code/url/image; count CJK ideographs + alphanumeric tokens (same as count_words.py)",
+    "paragraph_split": "normalize CRLF->LF; split on one or more blank lines (semantic paragraphs); single newline inside a paragraph folds into space",
+    "ngram_charset": "regex [\\u4e00-\\u9fffA-Za-z0-9] extracted from stripped prose (excludes punctuation/whitespace)",
+    "distinct_n": "unique_ngrams / total_ngrams (char-level sliding window)",
+    "fourgram_repeat_rate": "(total_4grams - unique_4grams) / total_4grams",
+    "pairwise_overlap": "Jaccard similarity of 4-gram sets: |A & B| / |A | B|",
+}
 
 
 def _configure_utf8() -> None:
@@ -109,6 +126,7 @@ def evaluate_files(paths: list[Path]) -> dict:
 
     pairwise = compute_pairwise_overlap(raw_by_name) if len(raw_by_name) >= 2 else []
     return {
+        "spec": METRICS_SPEC,
         "files": file_results,
         "pairwise_overlap": pairwise,
     }
@@ -116,10 +134,18 @@ def evaluate_files(paths: list[Path]) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     _configure_utf8()
-    parser = argparse.ArgumentParser(description="ChapterFlow v0.6.3 客观文本指标与多稿重叠率评测工具")
-    parser.add_argument("files", nargs="+", help="待评测的一个或多个章节文件路径")
+    parser = argparse.ArgumentParser(description="ChapterFlow v0.6.4 客观文本指标与多稿重叠率评测工具")
+    parser.add_argument("files", nargs="*", help="待评测的一个或多个章节文件路径")
+    parser.add_argument("--describe-spec", action="store_true", help="输出指标计算口径规范 JSON 后退出")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     args = parser.parse_args(argv)
+
+    if args.describe_spec:
+        print(json.dumps(METRICS_SPEC, ensure_ascii=False, indent=2))
+        return 0
+    if not args.files:
+        print("[ERROR] 请提供至少一个章节文件，或使用 --describe-spec 查看口径规范", file=sys.stderr)
+        return 2
 
     paths = [Path(f) for f in args.files]
     try:

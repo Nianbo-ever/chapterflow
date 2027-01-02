@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.4] - 2027-01-02 — 对手智商下限、主角合理误判、物理速查表与六层评测协议
+- **对手智力下限与泄漏动机**：`craft/write-positive.md` 与 `craft/logic-principles.md` 明确对手信息泄漏四类合法动机（试探/威胁/内讧失控/放饵）及窃听碎片+允许误推操作法；`templates/scene-card.md` 新增「对手三问登记表（知道/想要/最优打法）」，`modes/review.md` 升级逐对手核查。
+- **主角失误配额与信息限流**：`craft/write-positive.md` 新增第 14 条「每章 ≥1 次合理误判或可见代价（防零失误剧本感）」与第 15 条「新人物/势力/算计每章 ≤3 个、间隔 ≥400 字、每点后留一拍消化」；同步更新 `cards/concept-budget.md` 与 `templates/scene-card.md`。
+- **技能来源登记与物理速查表**：新建 `craft/physics-cheatsheet.md`（门锁等级/钉子/绳索/燃料消耗 + 陷阱机关承重/角度/材料/触发四维对数）；场景卡增技能来源登记，审稿强制核查。
+- **群像分带 Lint 与双人戏平衡**：`cards/ensemble-cast.md` 补群像段均 35–50 与动作段合并碎段法，`scripts/lint_prose.py` 新增 `--scene-type ensemble` 分带警告；`cards/dialogue-voice.md` 增双人戏第三方在场感与对话目标中途翻转。
+- **六层评测协议与 `metrics.py` 口径统一**：`eval/README.md` 对齐 EACL 2026 WebNovelBench 八维定义与权重，删商业感觉分改「爽点三拍核查 + 钩子核查 + Pairwise 位置交换」；新建 `eval/reader-personas.md` 五人格真实反应层；`scripts/metrics.py` 新增 `--describe-spec` 三大口径声明与回归测试。
+- **收尾与验证**：版本号升 `v0.6.4`，全量 **27/27 回归测试通过**（382 文件、`SKILL.md` 26 行 / 1,843 字符）。
+
 ## [0.6.3] - 2027-01-02 — 修辞锚点、四项硬伤专项核查、当章兑现、对话去重与四层评测工具化
 - **任务一·修辞锚点**：`craft/write-positive.md` 新增第 12 条「感官锚点与场景内比喻」；`distill/anchors/anchors.json` 扩充 5 条原创修辞类锚点（`ANC-R1..R5`，总计 30 条）；`scripts/lint_prose.py` 新增可扩展套话比喻词表检测 `CLICHE_METAPHOR`（软警告）。
 - **任务二·硬伤专项核查**：`modes/review.md` 新增物理/身份时间线/信息一致/技能迁移四项专项核查清单与固定输出格式，要求 0 硬伤亦须显式声明四项已查。

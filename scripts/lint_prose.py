@@ -108,11 +108,14 @@ ENV_CLICHE_RE = re.compile(
 DIALOGUE_TAG_BLOAT_RE = re.compile(
     r"(?:冷笑着|愤怒地|轻声地|缓缓地|淡淡地|冰冷地|不屑地|焦急地|沉声地)(?:开口)?(?:说道|回答道|大喊道|质问道|反问道)"
 )
-# 平台节奏参数带（v0.6.2 校准：放宽番茄段均带至 35-55 防电报体，同步校准起点/晋江，仅作软警告不阻断）
+# 平台节奏参数带（v0.6.4 校准：番茄 35-55、群像场景 35-50，仅作软警告不阻断）
 PLATFORM_BANDS = {
     "tomato": {"avg_para": (35.0, 55.0), "dialogue_ratio": (0.28, 0.52)},
     "qidian": {"avg_para": (50.0, 95.0), "dialogue_ratio": (0.18, 0.45)},
     "jjwxc": {"avg_para": (40.0, 75.0), "dialogue_ratio": (0.25, 0.55)},
+}
+SCENE_TYPE_BANDS = {
+    "ensemble": {"avg_para": (35.0, 50.0), "dialogue_ratio": (0.25, 0.45)},
 }
 MULTI_EXCLAM_RE = re.compile(r"[！!]{2,}")
 SUMMARY_ENDING_RE = re.compile(
@@ -248,6 +251,7 @@ def lint_text(
     original_text: str | None = None,
     max_delete_ratio: float = 0.15,
     platform: str | None = None,
+    scene_type: str = "default",
     extra_cliche_metaphors: list[str] | tuple[str, ...] | None = None,
 ) -> dict:
     cleaned = strip_non_prose(text)
@@ -297,10 +301,24 @@ def lint_text(
             "message": f"有 {long_paras} 个语义段超过 200 字，竖屏阅读可能略闷（若为刻意慢节奏可忽略）",
         })
 
-    # 对话占比与平台参数带检测（软警告，不替作者决定文体）
+    # 对话占比与平台/场景参数带检测（软警告，不替作者决定文体）
     dialogue_chars = sum(count_segment_words(m.group(0)) for m in DIALOGUE_RE.finditer(cleaned))
     dialogue_ratio = round(dialogue_chars / total_words, 3) if total_words > 0 else 0.0
-    if platform and platform in PLATFORM_BANDS and total_words >= 200:
+    if scene_type in SCENE_TYPE_BANDS and total_words >= 200:
+        p_lo, p_hi = SCENE_TYPE_BANDS[scene_type]["avg_para"]
+        d_lo, d_hi = SCENE_TYPE_BANDS[scene_type]["dialogue_ratio"]
+        tag = f"{platform}/{scene_type}" if platform else scene_type
+        if avg_para < p_lo or avg_para > p_hi:
+            soft_warnings.append({
+                "code": "AVG_PARA_OUT_OF_BAND",
+                "message": f"[{tag}] 群像段均字数 {avg_para} 落在参考带 [{p_lo}, {p_hi}] 之外（建议对话轮次间插入动作段合并碎段）",
+            })
+        if dialogue_ratio < d_lo or dialogue_ratio > d_hi:
+            soft_warnings.append({
+                "code": "DIALOGUE_RATIO_OUT_OF_BAND",
+                "message": f"[{tag}] 对话占比 {dialogue_ratio:.1%} 落在参考带 [{d_lo:.0%}, {d_hi:.0%}] 之外（仅作节奏提示）",
+            })
+    elif platform and platform in PLATFORM_BANDS and total_words >= 200:
         p_lo, p_hi = PLATFORM_BANDS[platform]["avg_para"]
         d_lo, d_hi = PLATFORM_BANDS[platform]["dialogue_ratio"]
         if avg_para < p_lo or avg_para > p_hi:
@@ -472,6 +490,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--compare-original", help="精修前的初稿路径（启用删除比例与整段删除保护）")
     parser.add_argument("--max-delete-ratio", type=float, default=0.15, help="允许最大删减比例（默认 0.15）")
     parser.add_argument("--platform", choices=("tomato", "qidian", "jjwxc"), help="可选平台节奏参数带检查（软警告）")
+    parser.add_argument("--scene-type", choices=("default", "ensemble"), default="default", help="可选场景类型分带检查（ensemble=群像段均35-50）")
     parser.add_argument("--cliche-metaphors-file", help="可选自定义扩展套话比喻词表（每行一条）")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     args = parser.parse_args(argv)
@@ -499,6 +518,7 @@ def main(argv: list[str] | None = None) -> int:
         original_text=orig_text,
         max_delete_ratio=args.max_delete_ratio,
         platform=args.platform,
+        scene_type=args.scene_type,
         extra_cliche_metaphors=extra_mp,
     )
     res["file"] = Path(args.file).name

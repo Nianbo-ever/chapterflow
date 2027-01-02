@@ -888,6 +888,57 @@ class TestLintFingerprintAndMergeV04(unittest.TestCase):
         conflict_pair = [{"id": "BC-S02"}, {"id": "BC-N03"}]
         self.assertEqual(len(bc.check_mutex(conflict_pair, mutex_map)), 1)
 
+    def test_27_v064_upgrade_and_metrics_spec_regression(self):
+        """v0.6.4：物理速查表、五人格协议、六层评测口径、群像分带 lint 与 metrics 口径回归测试。"""
+        import lint_prose as lp
+        import metrics as mt
+
+        # 1. 物理速查表覆盖门锁/钉子/绳索/燃料与陷阱四维对数
+        phys = (SKILL_ROOT / "craft" / "physics-cheatsheet.md").read_text(encoding="utf-8")
+        for kw in ("A 级锁", "B 级锁", "钉子", "绳索", "机制木炭", "承重", "角度", "材料", "触发"):
+            self.assertIn(kw, phys)
+
+        # 2. 五人格协议与六层 eval/README.md 核查（无商业感觉分）
+        personas = (SKILL_ROOT / "eval" / "reader-personas.md").read_text(encoding="utf-8")
+        for p in ("题材老读者", "逻辑洁癖", "路人", "弃书边缘", "题材新人", "爽在哪一刻", "点不点下一章", "零智商警告"):
+            self.assertIn(p, personas)
+        eval_md = (SKILL_ROOT / "eval" / "README.md").read_text(encoding="utf-8")
+        for kw in ("0.130", "0.138", "爽点三拍", "拍 1 期待", "拍 2 压抑", "拍 3 释放", "reader-personas.md"):
+            self.assertIn(kw, eval_md)
+        self.assertNotIn("商业三项（1–5 分）", eval_md)
+
+        # 3. lint_prose.py --scene-type ensemble 群像段均带 35-50 检出碎段 (如 29.3) 与放行 35-50
+        choppy_ensemble = "\n\n".join(
+            [f"“第{i}句碎台词太短了，赶紧开门拿水。”老陈喊道。" for i in range(1, 13)]
+        )
+        res_choppy = lp.lint_text(choppy_ensemble, platform="tomato", scene_type="ensemble")
+        self.assertIn("AVG_PARA_OUT_OF_BAND", {w["code"] for w in res_choppy["soft_warnings"]})
+        self.assertLess(res_choppy["metrics"]["avg_words_per_paragraph"], 35.0)
+
+        balanced_ensemble = "\n\n".join([
+            "周姐把账本拍在门框上，手指点着老陈：“停暖六天收两斤米，翻五倍了，你算物业费还是高利贷？”",
+            "老陈把登记夹往腋下一夹，扶正安全帽：“蓄电池每天放两小时应急灯，嫌贵明晚四楼我直接掐闸。”",
+            "阿强拿扳手磕响水泥栏杆，斜眼冷笑：“前天夜里车库那两桶柴油谁拎走的，这会儿倒装起清官来了。”",
+            "陆远隔着门板放稳呼吸，报出三楼冷库钥匙的去向，一句话把门外三人的火头全引到了老陈包上。",
+            "周姐转头去拽老陈帆布包带，阿强横起扳手堵住楼梯口，三个人推搡着往三楼走，试探当场瓦解。",
+            "等脚步声沉下转角，陆远才拉开一条门缝顺走管道台上半盒膨胀螺丝，刚好能加固阳台防盗窗。",
+        ])
+        res_bal = lp.lint_text(balanced_ensemble, platform="tomato", scene_type="ensemble")
+        self.assertNotIn("AVG_PARA_OUT_OF_BAND", {w["code"] for w in res_bal["soft_warnings"]})
+        self.assertGreaterEqual(res_bal["metrics"]["avg_words_per_paragraph"], 35.0)
+        self.assertLessEqual(res_bal["metrics"]["avg_words_per_paragraph"], 50.0)
+
+        # 4. metrics.py 口径回归用例：字数不含标点、空行切分语义段、n-gram 仅含 CJK/Alnum
+        sample = "---\ntitle: test\n---\n\n# 标题不算正文\n\n甲乙丙丁，戊己！\n庚辛。\n\n甲乙丙丁。壬癸！"
+        m = mt.compute_text_metrics(sample)
+        # 剥离 frontmatter 与标题后：第1语义段 "甲乙丙丁，戊己！ 庚辛。" = 8字；第2语义段 "甲乙丙丁。壬癸！" = 6字；总14字，2段，段均7.0
+        self.assertEqual(m["pure_words"], 14)
+        self.assertEqual(m["paragraph_count"], 2)
+        self.assertEqual(m["avg_words_per_paragraph"], 7.0)
+        # 14 chars -> 11 个 4-gram，其中 "甲乙丙丁" 重复 1 次 -> 重复率 1/11 = 0.0909
+        self.assertAlmostEqual(m["fourgram_repeat_rate"], round(1 / 11, 4), places=4)
+        self.assertEqual(mt.METRICS_SPEC["version"], "chapterflow.metrics.v1")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
