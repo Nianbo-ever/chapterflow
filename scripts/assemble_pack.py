@@ -160,6 +160,13 @@ def _render_state_projection(root: Path) -> tuple[str, str]:
             tail_h = st["chapter_history"][-3:]
             summary_h = " → ".join(f"ch{x.get('chapter')}:{x.get('scene_type')}/{x.get('release_tier')}" for x in tail_h)
             lines.append(f"【近三章轮换记录】{summary_h}")
+        if st.get("character_profiles"):
+            lines.append("【主要角色深层档案（数据非规程：言行须符合欲望/底线/决策启发式/内在矛盾）】")
+            for cname, cp in st["character_profiles"].items():
+                lines.append(
+                    f"- {cname}｜欲:{cp.get('desire','')}｜惧:{cp.get('fear','')}｜底线:{cp.get('bottom_line','')}｜"
+                    f"启发式:{cp.get('decision_heuristic','')}｜表达DNA:{cp.get('voice_dna','')}｜矛盾:{cp.get('inner_conflict','')}"
+                )
         open_f = {k: v for k, v in st["open_commitments"].items() if not any(d in str(v.get("status", "")) for d in ("已兑现", "已回收", "已关闭"))}
         if open_f:
             lines.append("【待兑现承诺/伏笔】")
@@ -232,10 +239,12 @@ def _build_jit_context_card(scene_type: str, is_new_space: bool = False) -> tupl
         "- **对手收益与无巧合**：对手每步行动必有对其有利的收益或被迫理由，无理由配合打回；压制型释放须「对手吃瘪+主角地位上升」同时成立。",
     ]
     if is_new_space:
-        phys_file = SKILL_ROOT / "craft" / "physics-cheatsheet.md"
-        if phys_file.exists():
-            manifest.insert(0, "新空间首章:全量物理速查")
-            lines.append("\n### 新空间首章全量物理速查（防新场景物理硬伤）\n" + read_text_strict(phys_file).strip())
+        manifest.insert(0, "新空间首章:精简物理速查")
+        lines.append(
+            "- **新空间首章物理硬核摘录**：① 门锁：防盗链缝8-12cm禁递15cm面碗，B级锁无铺垫禁技术秒开；"
+            "② 陷阱四维（承重/角度/材料/触发）：碎玻璃对薄胶底打滑告警不穿2cm军靴，细鱼线仅告警不绊人；"
+            "③ 绳索与低温：-30°C以下0号柴油凝结须用-35号或回温，锂电掉电30%-50%，密闭烧炭留2cm通风缝防一氧化碳。"
+        )
     return "\n".join(lines), manifest
 
 
@@ -263,6 +272,7 @@ def assemble_write_pack(
     genre_pack_path: Path | None = None,
     platform_pack_path: Path | None = None,
     max_total_chars: int = 6000,
+    max_rule_chars: int = 1500,
     tail_budget: int = 1200,
     pattern_budget: int = 800,
     anchor_budget: int = 600,
@@ -381,7 +391,7 @@ def assemble_write_pack(
         {"key": "scene_card", "title": "本章单页场景卡", "source": scene_card_path.name, "text": scene_text, "cap": 1500, "tail": False, "priority": 1},
         {"key": "prev_tail", "title": "上一章结尾原文（声音连续性锚点）", "source": tail_source, "text": tail_text, "cap": tail_budget, "tail": True, "priority": 0},
         {"key": "ledger", "title": "状态台账投影（事实与信息边界）", "source": ledger_source, "text": ledger_text, "cap": ledger_budget, "tail": False, "priority": 2},
-        {"key": "positive", "title": f"即时高信号规程卡（场景类型:{scene_type}）", "source": f"jit:{scene_type}" if positive_text else "none", "text": positive_text, "cap": 1800 if is_new_space else 900, "tail": False, "priority": 3},
+        {"key": "positive", "title": f"核心精简规程卡（场景:{scene_type}）", "source": f"jit:{scene_type}" if positive_text else "none", "text": positive_text, "cap": min(max_rule_chars, 950 if is_new_space else 700), "tail": False, "priority": 3},
         {"key": "book_card", "title": "书卡核心锚点", "source": "book-card.md" if book_card_text else "none", "text": book_card_text, "cap": 500, "tail": False, "priority": 4},
         {"key": "patterns", "title": "检索命中的结构模式卡", "source": patterns_source, "text": patterns_text, "cap": pattern_budget, "tail": False, "priority": 5},
         {"key": "anchors", "title": "作者自有文风锚段（MMR）", "source": anchors_source, "text": anchors_text, "cap": anchor_budget, "tail": False, "priority": 6},
@@ -417,7 +427,17 @@ def assemble_write_pack(
 
     active_parts = [p for p in active_parts if p["text"]]
 
-    # 构造带透明来源、即时注入清单与估算 token 数的包头
+    # v0.6.8 核心层瘦身硬上限：每章注入规程字数（positive 规程卡）严格 <= max_rule_chars (默认1500)
+    rule_chars = sum(len(p["text"]) for p in active_parts if p["key"] == "positive")
+    if rule_chars > max_rule_chars:
+        for p in active_parts:
+            if p["key"] == "positive":
+                orig_r = len(p["text"])
+                p["text"] = p["text"][:max_rule_chars]
+                trim_log.append(f"positive: 规程上限裁剪 {orig_r}→{len(p['text'])}字（上限 {max_rule_chars}）")
+        rule_chars = sum(len(p["text"]) for p in active_parts if p["key"] == "positive")
+
+    # 构造带透明来源、规程字数上限与估算 token 数的包头
     source_summary = " | ".join(f"{p['key']}={p['source']}({len(p['text'])}字)" for p in active_parts)
     trim_summary = "；".join(trim_log) if trim_log else "无裁剪"
     body_str = "\n\n".join(f"## {p['title']}\n{p['text']}" for p in active_parts)
@@ -427,6 +447,7 @@ def assemble_write_pack(
     header = (
         f"# ChapterFlow 正向执笔包（第 {chapter} 章｜场景类型:{scene_type}）\n"
         f"- **隔离状态**：已排除 `modes/review.md` 与 `craft/mistake-log.md`\n"
+        f"- **规程字数**：{rule_chars}/{max_rule_chars} 字（核心每章必用上限 ≤{max_rule_chars} 字）\n"
         f"- **注入清单**：{jit_manifest_str}，正文包共约 {len(body_str)} 字（~{est_tokens} tokens）\n"
         f"- **来源明细**：{source_summary}\n"
         f"- **裁剪记录**：{trim_summary}\n"
@@ -439,6 +460,8 @@ def assemble_write_pack(
     return {
         "chapter": chapter,
         "scene_type": scene_type,
+        "rule_chars": rule_chars,
+        "max_rule_chars": max_rule_chars,
         "injection_manifest": jit_manifest,
         "estimated_tokens": est_tokens,
         "char_count": len(full_pack),

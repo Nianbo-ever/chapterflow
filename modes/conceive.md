@@ -22,19 +22,14 @@
   - **第三层·声音与人设**：① 主角与首位核心对手的**语言指纹**（句长、职业词域、绝不会说的话）？② 全书不可违背的世界观硬规则（最多 5 条）？
 - **直接落盘**：三层答完后，直接生成 1 页 [templates/book-card.md](../templates/book-card.md) 与主要角色的 [templates/character-card.md](../templates/character-card.md)（若作者顺带表达了长期偏好，提示是否追加进 `author-profile.md`）。
 
-### 3. 黄金三章专项 & 卷纲/批量章纲
-- 使用 [templates/volume-outline.md](../templates/volume-outline.md)：
-  - **黄金三章专项**：第 1 章前三段立异常与处境、第 2 章验筹码边界与首次博弈、第 3 章给首轮清晰兑现并甩出驱动未来 10 章的大钩子（按需加载 [cards/opening-hook.md](../cards/opening-hook.md)、[cards/chapter-cliffhanger.md](../cards/chapter-cliffhanger.md)）；
-  - **卷纲与批量章纲**：按 3–5 章一个核心循环排好“压迫 → 博弈 → 兑现 → 喘息”波浪，再拆到每章 2–3 行章纲。
+### 3. 黄金三章与按需模块（卷纲 / 创新）
+- **每卷（约 10 章）卷纲**：按需加载 [modules/volume-outline.md](../modules/volume-outline.md)（输出阶段目标、爽点阶梯、伏笔台账；动态细纲受卷纲约束不锁死）；
+- **每 5 章创新发散与收敛**：按需加载 [modules/innovation.md](../modules/innovation.md)（调用 `adhd`/`brainstorming` 机制或等价手工剪掉前 3 默认骨架，按三需求+创新五维筛 1 个远方向并登记骨架指纹）。
 
 ### 4. 动态细纲与场景轮换 → 扩充版单页场景卡（DOME 机制）
 1. **基于当前状态只展开下一章细纲（不锁死全书走向）**：
    - 运行 `python scripts/collect_context.py <PROJECT_DIR> --chapter <N> --max-chars 3000` 安全读取已确认前情（写手需要核对旧章物品/台词细节时可运行 `--search "<关键词>"`）；
-   - 运行 `python scripts/merge_memory.py check-rotation <PROJECT_DIR> --next-scene-type <类型> --next-release-tier <等级> --next-location-zone <空间区> --next-misjudgment-type <误判类型> --next-pace-mode <文|武>` 查询状态账事实、时间锚、未证实推测清单，并自动校验五项连载配比：
-     - **五类场景轮换与文武节奏**：`隔门 / 外出 / 群像 / 行动 / 交易` 同类连续 ≤2 章；**文戏（谈判/对账/登记）连续 ≤2 章，超限强制换武戏（行动/冲突/物资变动）**；压制型释放至少一半靠武戏行动实现；`交易` 章必带非交易副线或冲突升级；
-     - **地图扩张（空间层）**：**每 5 章至少 1 个新空间**（楼外 / 地下 / 邻栋 / 街道）且新空间必带**新势力或新规则**；新空间首章由 `assemble_pack.py` 自动全量注入 `physics-cheatsheet.md`；主角活动半径登记进 `story_state.json`，连续 3 章同一空间标软伤；
-     - **三级释放配比**：`止损型 / 获利型 / 压制型`，**每 3 章至少 1 次压制型，止损型连续 ≤2 章**；压制型必须同时满足「对手当场吃瘪 + 主角地位可见上升」；
-     - **误判去套路**：概率制 **每 3 章 1–2 次**，四类轮换（`信息误判 / 时机误判 / 人心误判 / 代价低估`），同类型连续 ≤1 次；无误判章用代价或对手强招撑张力；
+   - 运行 `python scripts/merge_memory.py check-rotation <PROJECT_DIR> --next-scene-type <类型> --next-release-tier <等级> --next-location-zone <空间区> --next-misjudgment-type <误判类型> --next-pace-mode <文|武> --next-skeleton-fp "<骨架指纹>"` 校验轮换、文武、空间扩张、误判分布与近 10 章骨架防重（每 5 章先过 `modules/innovation.md`）；
    - 运行 `python scripts/merge_memory.py check-stale <PROJECT_DIR> --chapter <N>` 查看久未出场角色与逾期伏笔（只提醒不阻断）；
    - （若项目已有 `distill/patterns/`）运行 `python scripts/pattern_index.py search <PROJECT_DIR>/distill/patterns --query "<本章冲突关键词>"` 检索 2–3 张高置信模式卡辅助填场景卡。
 2. **给 2–3 套真正不同的下一章细纲方案**（标注推荐方案，每套 5–7 行，明确场景类型 / 对手 / 释放等级 / 新信息点）：

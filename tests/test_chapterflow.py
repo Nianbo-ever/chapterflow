@@ -1144,7 +1144,8 @@ class TestLintFingerprintAndMergeV04(unittest.TestCase):
             sc = root / "drafts" / "sc_new.md"
             sc.write_text("# 场景卡\n- **场景类型**：外出\n- **空间区**：北街变电站\n- 极寒夜突袭变电站。\n", encoding="utf-8")
             pack = ap.assemble_write_pack(root, chapter=3, scene_card_path=sc)
-            self.assertIn("新空间首章:全量物理速查", pack["pack_text"])
+            self.assertIn("新空间首章:精简物理速查", pack["pack_text"])
+            self.assertLessEqual(pack["rule_chars"], 1500)
             self.assertIn("humanizer", pack["pack_text"])
             self.assertIn("断电第8天", pack["pack_text"])
 
@@ -1153,6 +1154,62 @@ class TestLintFingerprintAndMergeV04(unittest.TestCase):
         sc_val, side = ge.evaluate(wp_text)
         self.assertGreater(sc_val, 0.7)
         self.assertIn("feedback", side)
+
+    def test_31_v068_modular_slimming_innovation_profiles_and_seam_lint(self):
+        """v0.6.8：核心层瘦身(<=24845且每章规程<=1500)、创新/卷纲模块、角色卡入账、骨架防重与接缝检测。"""
+        import assemble_pack as ap
+        import lint_prose as lp
+        import merge_memory as mm
+
+        # 1. 核心 11 个规程文件总字数 <= v0.6.7 基线 (24845)
+        core_files = [
+            "SKILL.md", "craft/write-positive.md", "craft/logic-principles.md", "craft/prose-taste.md",
+            "craft/mistake-log.md", "craft/physics-cheatsheet.md", "modes/conceive.md", "modes/write.md",
+            "modes/review.md", "modes/polish.md", "templates/scene-card.md",
+        ]
+        total_core = sum(len((SKILL_ROOT / rel).read_text(encoding="utf-8")) for rel in core_files)
+        self.assertLessEqual(total_core, 24845, f"核心规程总字数未瘦身: {total_core} > 24845")
+
+        # 2. 按需模块存在且结构完整
+        inn = (SKILL_ROOT / "modules" / "innovation.md").read_text(encoding="utf-8")
+        vol = (SKILL_ROOT / "modules" / "volume-outline.md").read_text(encoding="utf-8")
+        for kw in ("adhd", "brainstorming", "补偿", "认同", "掌控", "SKELETON_REPEAT"):
+            self.assertIn(kw, inn)
+        for kw in ("阶段目标", "爽点阶梯", "伏笔台账"):
+            self.assertIn(kw, vol)
+
+        # 3. 角色深层档案入状态账 + 骨架指纹防重 + 执笔包规程字数 <= 1500
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "drafts").mkdir()
+            d = root / "drafts" / "d.md"
+            d.write_text(
+                "- **对应章节**：第 2 章\n\n"
+                "## 角色档案\n| 角色 | 核心欲望 | 核心恐惧 | 不可破底线 | 决策启发式 | 表达DNA | 内在矛盾 | 更新章 |\n|---|---|---|---|---|---|---|---|\n"
+                "| 王桂芬 | 保住小孙子口粮 | 断药孤立 | 不害自家邻里孩子 | 先保近亲再算人情 | 短促叹气+反问 | 感激与出卖同体 | 第2章 |\n\n"
+                "## 章节记录\n| 章号 | 场景类型 | 释放等级 | 主要对手 | 空间区 | 误判类型 | 文武 | 骨架指纹 | 备注 |\n|---|---|---|---|---|---|---|---|---|\n"
+                "| 第1章 | 隔门 | 获利型 | 老刀 | 六号楼 | 无 | 文 | 试探→扣押→反杀 | |\n",
+                encoding="utf-8",
+            )
+            mm.apply_memory_delta(root, d, confirm=True)
+            self.assertTrue((root / "ledger" / "character-profiles.md").exists())
+
+            rot_dup = mm.check_rotation_and_release(root, next_skeleton_fp="试探→扣押→反杀")
+            self.assertFalse(rot_dup["ok"])
+            self.assertIn("SKELETON_REPEAT", {w["code"] for w in rot_dup["warnings"]})
+
+            sc = root / "drafts" / "sc.md"
+            sc.write_text("# 场景卡\n- **场景类型**：外出\n- **空间区**：新空间测试区\n", encoding="utf-8")
+            pack = ap.assemble_write_pack(root, chapter=2, scene_card_path=sc)
+            self.assertLessEqual(pack["rule_chars"], 1500)
+            self.assertIn("规程字数", pack["pack_text"])
+            self.assertIn("感激与出卖同体", pack["pack_text"])
+
+        # 4. lint_prose 接缝检测 ACTION_SEAM_REPEAT 与多章骨架重复检测
+        seam_txt = "陆远扣死防盗链退后半步，盯着猫眼外的阴影。\n\n门外静了两秒，陆远扣死防盗链又把耳朵贴上了铁板。\n"
+        self.assertIn("ACTION_SEAM_REPEAT", {w["code"] for w in lp.lint_text(seam_txt)["soft_warnings"]})
+        dups = lp.check_skeleton_duplication(["A→B→C", "D→E→F", "A→B→C"])
+        self.assertEqual(len(dups), 1)
 
 
 if __name__ == "__main__":

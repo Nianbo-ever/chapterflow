@@ -208,6 +208,56 @@ def _detect_dialogue_4gram_overlap(paragraphs: list[str], min_line_hits: int = 3
     return hits[:6]
 
 
+def _detect_action_seam_repeat(paragraphs: list[str]) -> list[dict]:
+    """v0.6.8 接缝检测：检查相邻或相隔 1 段的叙述段中是否出现相同 4–5 字动作短语复读（如两段连写“扣死防盗链”）。"""
+    verb_re = re.compile(r"[推拉扣拧抓摸掏递抬按蹲站走转拍敲擦塞扯砸][^\n，。！？“”「」]{3,6}")
+
+    def _extract_action_grams(text: str) -> set[str]:
+        narr = DIALOGUE_RE.sub("", text)
+        grams: set[str] = set()
+        for m in verb_re.finditer(narr):
+            seg = m.group(0)
+            if len(seg) >= 4:
+                grams.add(seg[:4])
+            if len(seg) >= 5:
+                grams.add(seg[:5])
+        return grams
+
+    hits: list[dict] = []
+    seen_pairs: set[tuple[int, str]] = set()
+    for i in range(len(paragraphs) - 1):
+        acts_a = _extract_action_grams(paragraphs[i])
+        if not acts_a:
+            continue
+        for j in range(i + 1, min(len(paragraphs), i + 3)):
+            overlap = sorted(acts_a & _extract_action_grams(paragraphs[j]), key=lambda s: -len(s))
+            if overlap:
+                phrase = overlap[0]
+                key = (j + 1, phrase)
+                if key not in seen_pairs:
+                    seen_pairs.add(key)
+                    hits.append({
+                        "paragraphs": [i + 1, j + 1],
+                        "phrase": phrase,
+                    })
+    return hits[:5]
+
+
+def check_skeleton_duplication(skeleton_fps: list[str]) -> list[dict]:
+    """检查多章骨架指纹序列是否存在重复（防模式崩塌）。"""
+    seen: dict[str, int] = {}
+    dups: list[dict] = []
+    for idx, fp in enumerate(skeleton_fps, start=1):
+        norm = fp.strip()
+        if not norm:
+            continue
+        if norm in seen:
+            dups.append({"skeleton_fp": norm, "first_index": seen[norm], "dup_index": idx})
+        else:
+            seen[norm] = idx
+    return dups
+
+
 def _check_deletion_guard(
     original_text: str,
     polished_text: str,
@@ -401,6 +451,15 @@ def lint_text(
         soft_warnings.append({
             "code": "LOW_DISTINCT_2",
             "message": f"词汇丰富度 Distinct-2={distinct_2:.3f} 低于下限 {MIN_DISTINCT_2:.2f}，建议替换高频复读词并补强具象动作描写",
+        })
+
+    # v0.6.8 接缝检测（相邻/近邻段同动作复读，软警告）
+    seam_hits = _detect_action_seam_repeat(paragraphs)
+    if seam_hits:
+        soft_warnings.append({
+            "code": "ACTION_SEAM_REPEAT",
+            "message": f"检出 {len(seam_hits)} 处近邻段动作接缝复读（例：P{seam_hits[0]['paragraphs'][0]}/P{seam_hits[0]['paragraphs'][1]} 重复「{seam_hits[0]['phrase']}」）",
+            "items": seam_hits,
         })
 
     # 结构招式类软警告（仅检出具体命中样本，不替作者决定文体）
