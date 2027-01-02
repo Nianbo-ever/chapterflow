@@ -1,155 +1,121 @@
 #!/usr/bin/env python3
-"""ChapterFlow v0.2 prose word counter (compatible wrapper over scripts/lib/).
+"""ChapterFlow v0.3 — 客观字数与段落节奏体检工具（只读、零外部依赖）。
 
 Exit codes:
-  0 OK | 1 TOO_SHORT/TOO_LONG | 2 BAD_ARGS | 3 IO_ERROR | 4 PERMISSION_DENIED
+  0 OK | 2 BAD_ARGS | 3 IO_ERROR
 """
 
 from __future__ import annotations
 
+import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
-SCRIPTS_DIR = Path(__file__).resolve().parent
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_DIR))
+FRONTMATTER_RE = re.compile(r"\A---\s*\r?\n.*?\r?\n---\s*(?:\r?\n|\Z)", re.DOTALL)
+FENCED_CODE_RE = re.compile(r"```.*?```", re.DOTALL)
+HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+HEADING_RE = re.compile(r"^\s*#{1,6}\s+.*$", re.MULTILINE)
+HR_RE = re.compile(r"^\s*([-*_])\1{2,}\s*$", re.MULTILINE)
 
-from lib import exit_codes  # noqa: E402
-from lib.config import load_defaults  # noqa: E402
-from lib.encoding import configure_utf8_io, read_text_strict  # noqa: E402
-from lib.metrics import (  # noqa: E402
-    CJK_RE,
-    WORD_RE,
-    count_prose,
-    count_segment_words,
-    extract_paragraphs,
-    strip_non_prose,
-)
-from lib.reporting import JsonFriendlyParser, emit_error, map_exception_to_exit_code  # noqa: E402
-
-# Re-exported for backwards compatibility with callers importing count_words.
-__all__ = [
-    "CJK_RE",
-    "WORD_RE",
-    "count_prose",
-    "count_segment_words",
-    "extract_paragraphs",
-    "read_text_auto",
-    "strip_non_prose",
-    "evaluate",
-]
+CJK_RE = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf]")
+ALNUM_TOKEN_RE = re.compile(r"[A-Za-z0-9]+(?:[._:-][A-Za-z0-9]+)*")
 
 
-def read_text_auto(path: Path) -> str:
-    """Strict reader (v0.2): never returns empty string or silently masks decode/IO errors."""
-    return read_text_strict(path)
+def _configure_utf8() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
 
 
-def evaluate(
-    file_path: Path,
-    target: int,
-    min_words: int | None,
-    max_words: int | None,
-    include_punctuation: bool = False,
-    draft_mode: bool = False,
-) -> tuple[dict, int]:
-    if target <= 0:
-        return {"error": f"target must be positive: {target}"}, exit_codes.BAD_ARGS
+def read_text_strict(path: Path) -> str:
+    """严格读取 UTF-8/GB18030 文本；绝不在失败时静默返回空串。"""
+    if not path.exists():
+        raise FileNotFoundError(f"文件不存在: {path}")
+    if not path.is_file():
+        raise IsADirectoryError(f"不是普通文件: {path}")
+    raw = path.read_bytes()
+    for enc in ("utf-8-sig", "utf-8", "gb18030"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    raise UnicodeDecodeError("utf-8", raw, 0, min(len(raw), 16), f"无法解码文件: {path}")
 
-    try:
-        raw = read_text_strict(file_path)
-    except Exception as exc:
-        code, msg = map_exception_to_exit_code(exc)
-        return {"error": msg}, code
 
-    stats = count_prose(raw, include_punctuation=include_punctuation)
-    total = stats["total_words"]
+def strip_non_prose(text: str) -> str:
+    text = FRONTMATTER_RE.sub("", text, count=1)
+    text = FENCED_CODE_RE.sub("", text)
+    text = HTML_COMMENT_RE.sub("", text)
+    text = HEADING_RE.sub("", text)
+    text = HR_RE.sub("", text)
+    return text
 
-    if min_words is None and max_words is None:
-        tol = max(100, int(round(target * 0.10)))
-        min_words = max(1, target - tol)
-        headroom = float(load_defaults()["platforms"]["tomato"].get("draft_headroom_ratio", 0.15))
-        max_words = int(round(target * (1.0 + headroom))) if draft_mode else (target + tol)
 
-    if min_words is not None and total < min_words:
-        status = "TOO_SHORT"
-        action = (
-            f"当前正文偏短（距目标 {target} 差 {target - total} 字，下限 {min_w_s(min_words)}）。"
-            "仅允许补因果行动、对手反应、选择代价或必要信息；不得新增无关名字、比喻或设定。"
-        )
-        code = exit_codes.CHECK_FAILED
-    elif max_words is not None and total > max_words:
-        status = "TOO_LONG"
-        action = (
-            f"当前正文偏长（超目标 {target} 共 {total - target} 字，上限 {max_words}）。"
-            "缩字优先级：先删重复信息、无效反应和装饰性比喻；严禁删主语、宾语、连接词与因果桥梁。"
-        )
-        code = exit_codes.CHECK_FAILED
-    else:
-        status = "PASS"
-        action = "字数达标。"
-        code = exit_codes.OK
+def count_segment_words(seg: str) -> int:
+    return len(CJK_RE.findall(seg)) + len(ALNUM_TOKEN_RE.findall(seg))
 
-    result = {
-        "file": file_path.name,
-        "method": "chapterflow_platform_chars_v4" if include_punctuation else "chapterflow_pure_words_v4",
-        "draft_mode": draft_mode,
-        "target": target,
-        "min": min_words,
-        "max": max_words,
-        **stats,
-        "delta_from_target": total - target,
-        "status": status,
-        "action": action,
+
+def count_prose(text: str) -> dict:
+    cleaned = strip_non_prose(text)
+    paragraphs = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
+    para_counts = [count_segment_words(p) for p in paragraphs]
+    pure_words = sum(para_counts)
+    chars_with_punct = sum(len(re.sub(r"\s+", "", p)) for p in paragraphs)
+    para_n = len(paragraphs)
+    avg = round(pure_words / para_n, 1) if para_n else 0.0
+    long_over_200 = sum(1 for c in para_counts if c > 200)
+    return {
+        "pure_words": pure_words,
+        "chars_with_punct": chars_with_punct,
+        "paragraph_count": para_n,
+        "avg_words_per_paragraph": avg,
+        "long_paragraphs_over_200": long_over_200,
     }
-    return result, code
 
 
-def min_w_s(val: int | None) -> str:
-    return str(val) if val is not None else "0"
+def main(argv: list[str] | None = None) -> int:
+    _configure_utf8()
+    parser = argparse.ArgumentParser(description="ChapterFlow v0.3 客观正文字数与段落体检")
+    parser.add_argument("file", help="待统计的 Markdown / 文本路径")
+    parser.add_argument("--target", type=int, default=2000, help="参考目标字数（仅用于计算差值，不强制报错）")
+    parser.add_argument("--json", action="store_true", help="输出 JSON")
+    args = parser.parse_args(argv)
 
+    if args.target <= 0:
+        msg = f"target 必须为正整数: {args.target}"
+        print(json.dumps({"error": msg}, ensure_ascii=False) if args.json else f"[ERROR] {msg}", file=sys.stderr)
+        return 2
 
-def main() -> int:
-    configure_utf8_io()
-    as_json = "--json" in sys.argv
-    parser = JsonFriendlyParser(description="ChapterFlow v0.2.2 正文字数统计与门禁")
-    parser.add_argument("file")
-    parser.add_argument("--target", type=int, default=2000)
-    parser.add_argument("--min", dest="min_words", type=int, default=None)
-    parser.add_argument("--max", dest="max_words", type=int, default=None)
-    parser.add_argument("--include-punctuation", action="store_true")
-    parser.add_argument("--draft-mode", action="store_true", help="初稿模式：允许比目标多 15%，先保逻辑与句子完整")
-    parser.add_argument("--json", action="store_true")
+    path = Path(args.file)
     try:
-        args = parser.parse_args()
+        text = read_text_strict(path)
     except Exception as exc:
-        code, msg = map_exception_to_exit_code(exc)
-        return emit_error(code, msg, as_json=as_json)
+        msg = str(exc)
+        print(json.dumps({"error": msg}, ensure_ascii=False) if args.json else f"[ERROR] {msg}", file=sys.stderr)
+        return 3
 
-    result, exit_code = evaluate(
-        Path(args.file),
-        args.target,
-        args.min_words,
-        args.max_words,
-        include_punctuation=args.include_punctuation,
-        draft_mode=args.draft_mode,
-    )
+    stats = count_prose(text)
+    out = {
+        "file": path.name,
+        "target": args.target,
+        "delta_from_target": stats["pure_words"] - args.target,
+        **stats,
+    }
     if args.json:
-        print(json.dumps(result, ensure_ascii=False, indent=2))
-        return exit_code
-    if "error" in result:
-        return emit_error(exit_code, result["error"], as_json=False)
-    mode_tag = "含标点平台字数" if args.include_punctuation else "纯正文字数"
-    print(
-        f"[{result['status']}] {mode_tag}: {result['total_words']} 字 "
-        f"(纯字:{result['pure_words']} / 含标点:{result['platform_chars_with_punct']} | "
-        f"目标:{result['target']}，范围:{result['min']}-{result['max']}，偏差:{result['delta_from_target']:+d} | "
-        f"段落:{result['paragraph_count']}，均段:{result['avg_words_per_paragraph']}，>200字:{result['long_paragraphs_over_200']})"
-    )
-    print(f"建议: {result['action']}")
-    return exit_code
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[STATS] {path.name} | 纯字数: {out['pure_words']} (含标点: {out['chars_with_punct']} | "
+            f"参考目标: {out['target']}, 差值: {out['delta_from_target']:+d}) | "
+            f"段落: {out['paragraph_count']}, 均段: {out['avg_words_per_paragraph']}, >200字: {out['long_paragraphs_over_200']}"
+        )
+    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())
