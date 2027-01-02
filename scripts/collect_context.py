@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ChapterFlow v0.3 — 轻量安全前情采集工具（严格只读、路径防穿越、过滤未来章节、默认不碰 Obsidian）。
+"""ChapterFlow v0.3.1 — 轻量安全前情采集工具（严格只读、路径防穿越、全变体未来泄漏拦截、默认不碰 Obsidian）。
 
 Exit codes:
   0 OK | 2 BAD_ARGS | 3 IO_ERROR | 4 SECURITY_VIOLATION
@@ -13,9 +13,23 @@ import re
 import sys
 from pathlib import Path
 
-CHAPTER_NUM_FILE_RE = re.compile(r"(?:^|[^0-9])(?:ch(?:apter)?[_\-\s]*|第\s*)0*(\d{1,4})(?:\s*章)?(?:[^0-9]|$)", re.I)
+CN_DIGITS = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+CN_UNITS = {"十": 10, "百": 100, "千": 1000}
+CN_NUM_CLASS = r"[零〇一二两三四五六七八九十百千]"
+
+# 匹配阿拉伯数字、中文数字及空格变体：第5章 / 第 5 章 / 第五章 / 第 五 章 / ch05 / ch 5 / chapter 5
+CHAPTER_REF_RE = re.compile(
+    rf"(?:第\s*(?:0*(\d{{1,4}})|({CN_NUM_CLASS}(?:\s*{CN_NUM_CLASS}){{0,6}}))\s*章|"
+    rf"\bch(?:apter)?[_\-\s]*0*(\d{{1,4}})\b)",
+    re.I,
+)
 PURE_NUM_STEM_RE = re.compile(r"^0*(\d{1,4})$")
-FUTURE_LINE_RE = re.compile(r"(?:第\s*0*(\d{1,4})\s*章|\bch(?:apter)?[_\-\s]*0*(\d{1,4})\b)", re.I)
+
+# 无章号未来真相/剧透行拦截（仅用于写前上下文隔离）
+UNNUMBERED_FUTURE_RE = re.compile(
+    r"(?:后续反转|未来真相|后期揭晓|后续剧透|未来走向|终局真相|幕后真相|未写章节|后续剧情|后期反转|大结局真相)",
+    re.I,
+)
 
 STATIC_CANDIDATES = (
     "book-card.md",
@@ -39,6 +53,47 @@ def _configure_utf8() -> None:
                 stream.reconfigure(encoding="utf-8", errors="replace")
             except Exception:
                 pass
+
+
+def parse_cn_int(token: str) -> int | None:
+    """解析 1–9999 的中文数字（允许内部空格，如 '十 二'）。"""
+    s = re.sub(r"\s+", "", token)
+    if not s:
+        return None
+    if all(ch in CN_DIGITS for ch in s):
+        val = 0
+        for ch in s:
+            val = val * 10 + CN_DIGITS[ch]
+        return val
+    total = 0
+    current = 0
+    for ch in s:
+        if ch in CN_DIGITS:
+            current = CN_DIGITS[ch]
+        elif ch in CN_UNITS:
+            unit = CN_UNITS[ch]
+            if current == 0:
+                current = 1
+            total += current * unit
+            current = 0
+        else:
+            return None
+    total += current
+    return total if total > 0 else None
+
+
+def find_chapter_numbers(text: str) -> list[int]:
+    nums: list[int] = []
+    for arab1, cn_tok, arab2 in CHAPTER_REF_RE.findall(text):
+        if arab1:
+            nums.append(int(arab1))
+        elif arab2:
+            nums.append(int(arab2))
+        elif cn_tok:
+            val = parse_cn_int(cn_tok)
+            if val is not None:
+                nums.append(val)
+    return nums
 
 
 def is_within_root(root: Path, candidate: Path) -> bool:
@@ -69,30 +124,41 @@ def read_text_strict(path: Path) -> str:
 
 def extract_chapter_number(path: Path) -> int | None:
     stem = path.stem
-    m = CHAPTER_NUM_FILE_RE.search(stem)
-    if m:
-        return int(m.group(1))
+    nums = find_chapter_numbers(stem)
+    if nums:
+        return max(nums)
     m2 = PURE_NUM_STEM_RE.match(stem)
     if m2:
         return int(m2.group(1))
     return None
 
 
+def _is_future_text(text: str, current_chapter: int) -> bool:
+    nums = find_chapter_numbers(text)
+    if nums and max(nums) >= current_chapter:
+        return True
+    if UNNUMBERED_FUTURE_RE.search(text):
+        return True
+    return False
+
+
 def redact_future_lines(text: str, current_chapter: int) -> tuple[str, int]:
-    """过滤包含当前章及未来章号的行与小节，防止未来事实泄入执笔上下文。"""
+    """过滤包含当前章及未来章号（含中文数字/空格变体）与无章号未来真相的行与小节。"""
     out_lines: list[str] = []
     redacted = 0
     skip_section = False
     skip_level = 0
+    skip_unheaded_block = False
 
     for line in text.splitlines():
+        stripped = line.strip()
         heading = re.match(r"^(#{1,6})\s+(.*)$", line)
         if heading:
             level = len(heading.group(1))
+            skip_unheaded_block = False
             if skip_section and level <= skip_level:
                 skip_section = False
-            nums = [int(a or b) for a, b in FUTURE_LINE_RE.findall(heading.group(2))]
-            if nums and max(nums) >= current_chapter:
+            if _is_future_text(heading.group(2), current_chapter):
                 skip_section = True
                 skip_level = level
                 redacted += 1
@@ -102,10 +168,22 @@ def redact_future_lines(text: str, current_chapter: int) -> tuple[str, int]:
             redacted += 1
             continue
 
-        nums = [int(a or b) for a, b in FUTURE_LINE_RE.findall(line)]
-        if nums and max(nums) >= current_chapter:
+        if not stripped:
+            skip_unheaded_block = False
+            out_lines.append(line)
+            continue
+
+        if _is_future_text(line, current_chapter):
+            redacted += 1
+            # 若是一行以“第 五 章 ...”或“后续反转”开头的无 # 段落标题，连带过滤紧邻同块后续行直到空行
+            if re.match(r"^(?:第\s*(?:\d+|" + CN_NUM_CLASS + r"(?:\s*" + CN_NUM_CLASS + r"){0,6})\s*章|ch(?:apter)?\s*\d+)", stripped, re.I):
+                skip_unheaded_block = True
+            continue
+
+        if skip_unheaded_block:
             redacted += 1
             continue
+
         out_lines.append(line)
 
     return "\n".join(out_lines), redacted
@@ -151,20 +229,17 @@ def collect_context(
             "redacted_lines": n_red,
         })
 
-    # 1. 显式指定额外文件（必须先过路径边界校验）
     for rel in extra_files or []:
         cand = root / rel
         if cand.is_symlink() or not is_within_root(root, cand):
             raise PermissionError(f"路径越界或非法符号链接: {rel}")
         _add_file(cand, "extra")
 
-    # 2. 书级设定 / 角色 / 大纲（自动过滤未来章节行）
     for rel in STATIC_CANDIDATES:
         cand = root / rel
         if cand.exists():
             _add_file(cand, "canon")
 
-    # 3. 扫描章节目录，严格只取 < chapter 的最近 K 章
     prior_chapters: list[tuple[int, Path]] = []
     for sub in CHAPTER_DIRS:
         cdir = root if sub == "." else (root / sub)
@@ -185,7 +260,6 @@ def collect_context(
             else:
                 prior_chapters.append((ch_no, item))
 
-    # 按章号升序去重，取最近 recent_chapters 章
     by_num: dict[int, Path] = {}
     for ch_no, p in prior_chapters:
         by_num.setdefault(ch_no, p)
@@ -193,7 +267,6 @@ def collect_context(
     for ch_no in chosen_nums:
         _add_file(by_num[ch_no], f"prior_ch_{ch_no:02d}")
 
-    # 4. 按 max_chars 裁剪组装（保留末尾最新内容）
     assembled_parts: list[str] = []
     used = 0
     truncated = False
@@ -230,7 +303,7 @@ def collect_context(
 
 def main(argv: list[str] | None = None) -> int:
     _configure_utf8()
-    parser = argparse.ArgumentParser(description="ChapterFlow v0.3 安全前情采集（只读）")
+    parser = argparse.ArgumentParser(description="ChapterFlow v0.3.1 安全前情采集（只读）")
     parser.add_argument("project_dir", help="作品根目录")
     parser.add_argument("--chapter", type=int, required=True, help="当前准备写的章号（严格过滤 >= N 的未来内容）")
     parser.add_argument("--recent-chapters", type=int, default=2, help="附带最近几章已写前情（默认 2）")

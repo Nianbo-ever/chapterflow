@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ChapterFlow v0.3 轻量安全与功能回归测试。"""
+"""ChapterFlow v0.3.1 轻量安全与功能回归测试。"""
 
 from __future__ import annotations
 
@@ -17,9 +17,20 @@ COLLECT_CTX = SCRIPTS / "collect_context.py"
 
 
 class TestChapterFlowV03(unittest.TestCase):
-    def test_01_skill_is_lightweight(self) -> None:
+    def test_01_skill_is_lightweight_and_bounded(self) -> None:
         skill_md = (SKILL_ROOT / "SKILL.md").read_text(encoding="utf-8")
+        lines = skill_md.splitlines()
+        self.assertLess(len(lines), 500, f"SKILL.md 超过 500 行: {len(lines)}")
         self.assertLessEqual(len(skill_md), 1200, f"SKILL.md 超过 1200 字: {len(skill_md)}")
+        # 正面与负面触发 + humanizer-zh 交接边界
+        self.assertIn("番茄小说", skill_md)
+        self.assertIn("humanizer-zh", skill_md)
+        self.assertIn("不因泛泛提到小说", skill_md)
+
+        # 执笔上下文白名单不可包含审稿清单或错题本
+        write_md = (SKILL_ROOT / "modes" / "write.md").read_text(encoding="utf-8")
+        self.assertIn("严禁加载 `modes/review.md` 与 `craft/mistake-log.md`", write_md)
+
         all_files = [
             p for p in SKILL_ROOT.rglob("*")
             if p.is_file() and ".git" not in p.parts and "__pycache__" not in p.parts
@@ -42,7 +53,6 @@ class TestChapterFlowV03(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             data = json.loads(proc.stdout)
             self.assertEqual(data["paragraph_count"], 2)
-            # 第一段 11 汉字，第二段 7 汉字 + 1 英文词 = 8，总计 19
             self.assertEqual(data["pure_words"], 19)
 
     def test_03_count_words_missing_file_returns_3(self) -> None:
@@ -54,18 +64,24 @@ class TestChapterFlowV03(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 3)
 
-    def test_04_collect_context_filters_future_chapters_and_lines(self) -> None:
+    def test_04_collect_context_filters_future_chapters_and_all_4_leak_types(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             (root / "chapters").mkdir()
             (root / "book-card.md").write_text("# 书卡\n主角：陈川\n", encoding="utf-8")
             (root / "outline.md").write_text(
-                "## 第3章 旧事\n陈川拿到钥匙。\n\n## 第5章 本章机密\n反派其实在楼顶。\n\n## 第6章 未来反转\n终极幕后黑手揭晓。\n",
+                "# 大纲\n\n"
+                "## 第四章 旧事\n陈川拿到门禁卡。\n\n"
+                "## 第五章 本章机密\n第五章揭晓幕后黑手是站长。\n\n"
+                "第 六 章 隐藏密室\n主角在六章发现地下室。\n\n"
+                "## 第十二章 远期伏笔\n远期秘密绝不能泄入。\n\n"
+                "后续反转：老徐其实没死。\n"
+                "未来真相：护士长是内鬼。\n",
                 encoding="utf-8",
             )
-            (root / "chapters" / "ch03.md").write_text("第三章正文：雨夜送餐。", encoding="utf-8")
+            (root / "chapters" / "第三章.md").write_text("第三章正文：雨夜送餐。", encoding="utf-8")
             (root / "chapters" / "ch04.md").write_text("第四章正文：锁死铁门。", encoding="utf-8")
-            (root / "chapters" / "ch05.md").write_text("第五章未来正文：绝不能泄漏。", encoding="utf-8")
+            (root / "chapters" / "第五章.md").write_text("第五章中文文件正文：绝不能泄漏。", encoding="utf-8")
             (root / "chapters" / "ch06.md").write_text("第六章未来正文：绝不能泄漏。", encoding="utf-8")
 
             before_files = sorted(p.relative_to(root).as_posix() for p in root.rglob("*"))
@@ -79,12 +95,15 @@ class TestChapterFlowV03(unittest.TestCase):
             res = json.loads(proc.stdout)
             self.assertTrue(res["read_only"])
             self.assertFalse(res["obsidian_enabled"])
-            self.assertIn("chapters/ch05.md", res["skipped_future_files"])
+            self.assertIn("chapters/第五章.md", res["skipped_future_files"])
             self.assertIn("chapters/ch06.md", res["skipped_future_files"])
-            self.assertNotIn("绝不能泄漏", res["context"])
-            self.assertNotIn("终极幕后黑手", res["context"])
+            # 前情保留
+            self.assertIn("拿到门禁卡", res["context"])
             self.assertIn("第四章正文", res["context"])
-            self.assertGreaterEqual(res["redacted_future_lines"], 2)
+            # 4 类未来泄漏全部拦截
+            for forbidden in ("第五章揭晓幕后黑手", "隐藏密室", "发现地下室", "远期秘密", "后续反转", "未来真相", "绝不能泄漏"):
+                self.assertNotIn(forbidden, res["context"], f"未来内容未拦截: {forbidden}")
+            self.assertGreaterEqual(res["redacted_future_lines"], 6)
 
             # 只读验证：零副作用
             after_files = sorted(p.relative_to(root).as_posix() for p in root.rglob("*"))
